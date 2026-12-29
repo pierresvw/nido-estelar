@@ -2,7 +2,11 @@
 <html lang="es">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="theme-color" content="#071219">
 <title>Nido Estelar</title>
 <meta name="claude:search" content="Nido Estelar es un videojuego original de laberinto para el navegador. Eliges un héroe (un soldado espacial, un lancero del alba o una reina polilla) y la raza que te persigue: reptadores, autómatas o medusas del vacío. Recoges celdas de energía y activas balizas que llaman a un centinela que caza por ti; cada 10 sectores hay un duelo final y se suman unidades y aliados nuevos. Guarda un top 10 con tu nick. Tiene música adaptativa, voces en español, dificultad creciente y controles de teclado y táctiles. Arcade de laberinto, maze chase.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -289,6 +293,58 @@ kbd {
 .new canvas { flex: none; width: 96px; height: 84px; border-radius: 6px; background: var(--void); }
 .new p { font-size: 14px; }
 body:is([data-state="title"], [data-state="scores"], [data-state="over"], [data-state="paused"], [data-state="chapter"]) .dpad { display: none; }
+/* ---------- Teléfono y tableta ---------- */
+html, body { overscroll-behavior: none; }
+body { height: 100dvh; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+.tools .touch-btn { display: none; }
+@media (pointer: coarse) {
+  .tools .touch-btn:not([hidden]) { display: inline-block; }
+  .tools button { min-height: 40px; }
+  body:is([data-state="title"], [data-state="scores"], [data-state="over"], [data-state="paused"], [data-state="chapter"]) footer, body.sin-mando footer { display: none; }
+  footer { padding: 6px 8px 8px; touch-action: none; }
+  /* cuatro zonas grandes: el pulgar puede pasar de una a otra sin levantarse */
+  .dpad {
+    width: 100%; max-width: 520px; height: clamp(128px, 24dvh, 220px);
+    grid-template-columns: 1fr 1.1fr 1fr; grid-template-rows: 1fr 1fr; gap: 6px;
+    touch-action: none; -webkit-touch-callout: none;
+  }
+  .dpad button { font-size: 28px; border-radius: 10px; pointer-events: none; padding: 0; }
+  .dpad button.on { background: var(--line); border-color: var(--cyan); color: var(--cyan); }
+  .dpad .up { grid-column: 2; grid-row: 1; }
+  .dpad .left { grid-column: 1; grid-row: 1 / 3; }
+  .dpad .down { grid-column: 2; grid-row: 2; }
+  .dpad .right { grid-column: 3; grid-row: 1 / 3; }
+}
+@media (pointer: coarse) and (max-width: 720px) and (orientation: portrait) {
+  header { padding: 5px 10px; gap: 6px 12px; }
+  main { padding: 4px 0; }
+  .board { border-radius: 0; }
+  .overlay { padding: 8px 10px; }
+  .tools { gap: 6px; }
+  .tools button { padding: 6px 9px; letter-spacing: .04em; }
+  .stats { gap: 6px 16px; }
+  /* en los menús, solo el nombre y los ajustes; al jugar, solo lo que hace falta mirar */
+  body:is([data-state="title"], [data-state="scores"]) .stat, body:is([data-state="title"], [data-state="scores"]) #btnPause { display: none; }
+  body:is([data-state="ready"], [data-state="play"], [data-state="dying"], [data-state="clear"]) :is(h1, .tools button:not(#btnPause), .stat:nth-child(3)) { display: none; }
+  body:is([data-state="ready"], [data-state="play"], [data-state="dying"], [data-state="clear"]) .stats { width: 100%; flex-wrap: nowrap; justify-content: space-between; align-items: center; }
+}
+@media (pointer: coarse) and (orientation: landscape) and (max-height: 520px) {
+  body { flex-direction: row; }
+  header { flex-direction: column; flex-wrap: nowrap; justify-content: flex-start; align-items: flex-start; width: 128px; flex: none; padding: 8px; gap: 10px; border-bottom: 0; border-right: 1px solid var(--line); overflow: auto; }
+  h1 { font-size: 13px; letter-spacing: .04em; flex-wrap: wrap; gap: 2px 5px; }
+  .stats { flex-direction: column; align-items: flex-start; flex-wrap: nowrap; gap: 8px; }
+  .stat small { font-size: 9px; }
+  .tools { flex-direction: column; gap: 5px; width: 100%; }
+  .tools button { padding: 5px 8px; letter-spacing: .04em; min-height: 36px; text-align: left; }
+  main { padding: 0; }
+  .overlay { padding: 6px 10px; }
+  .panel.wide { padding-bottom: 0; }
+  .wide .actions { padding: 8px 0 10px; }
+  footer { flex: none; width: 27vw; align-items: center; padding: 8px; }
+  .dpad { height: min(100%, 250px); }
+  body:is([data-state="title"], [data-state="scores"]) :is(.stat, #btnPause) { display: none; }
+  body:is([data-state="ready"], [data-state="play"], [data-state="dying"], [data-state="clear"]) :is(h1, .tools button:not(#btnPause), .stat:nth-child(3)) { display: none; }
+}
 </style>
 </head>
 <body>
@@ -303,6 +359,8 @@ body:is([data-state="title"], [data-state="scores"], [data-state="over"], [data-
       <button id="btnPause" type="button">Pausa</button>
       <button id="btnMusic" type="button" aria-pressed="true">Música sí</button>
       <button id="btnMute" type="button" aria-pressed="false">Sonido sí</button>
+      <button id="btnPad" class="touch-btn" type="button" aria-pressed="true">Mando sí</button>
+      <button id="btnFull" class="touch-btn" type="button" hidden>Ampliar</button>
     </div>
   </div>
 </header>
@@ -339,13 +397,19 @@ body:is([data-state="title"], [data-state="scores"], [data-state="over"], [data-
 'use strict';
 
 /* ---------- Constantes del tablero ---------- */
-const CW = 9, CH = 7;                      // celdas del laberinto (impares para que haya columna central)
-const COLS = 2 * CW + 1, ROWS = 2 * CH + 1;
+// celdas del laberinto (impares para que haya columna central): 9 × 7 apaisado, 7 × 9 en vertical
+let CW, CH, COLS, ROWS, W, H;
 const T = 36;                             // tamaño lógico de una casilla
 const CS = 1.5;                           // escala de los personajes
-const W = COLS * T, H = ROWS * T;
-const NEST = { x: CW, y: CH };            // casilla central: el nido
-const START = { x: CW, y: ROWS - 2 };     // casilla de salida del soldado
+const NEST = { x: 0, y: 0 };              // casilla central: el nido
+const START = { x: 0, y: 0 };             // casilla de salida del héroe
+function setShape(tall) {
+  CW = tall ? 7 : 9; CH = tall ? 9 : 7;
+  COLS = 2 * CW + 1; ROWS = 2 * CH + 1; W = COLS * T; H = ROWS * T;
+  NEST.x = CW; NEST.y = CH; START.x = CW; START.y = ROWS - 2;
+}
+const isTall = () => innerHeight > innerWidth;
+setShape(isTall());
 const DIRS = [{ x: 1, y: 0 }, { x: -1, y: 0 }, { x: 0, y: 1 }, { x: 0, y: -1 }];
 const PLAYER_SPEED = 6.0;                 // casillas por segundo
 const SENTINEL_SPEED = 8.2;
@@ -665,6 +729,20 @@ function resetActors() {
   ally = null; allyT = 0; boost = 0; dog = null; dogT = 0;
   core = { kills: 0, on: false, t: 0 };
   if (boss && boss.state !== 'dead') Object.assign(boss, { state: 'wait', timer: cfg.final ? 4 : 7, x: NEST.x, y: NEST.y, dx: 0, dy: 0, t: 0, inv: 0, stun: 0, wind: 0, dash: 0 });
+}
+// al girar el teléfono gira también la partida: se intercambian filas y columnas
+function turn() {
+  const g = grid, k = pick, C = COLS, R = ROWS;
+  setShape(R < C);
+  grid = Array.from({ length: ROWS }, (_, y) => Uint8Array.from({ length: COLS }, (_, x) => g[x][y]));
+  pick = new Uint8Array(COLS * ROWS);
+  for (let y = 0; y < ROWS; y++) for (let x = 0; x < COLS; x++) pick[idx(x, y)] = k[x * C + y];
+  const swap = o => { if (o) [o.x, o.y] = [o.y, o.x]; };
+  for (const e of [player, boss, ally, dog, ...bugs, ...sentinels]) if (e) { swap(e); [e.dx, e.dy] = [e.dy, e.dx]; if (e.face) e.face = { x: e.face.y, y: e.face.x }; if (e.aim) e.aim = { x: e.aim.y, y: e.aim.x }; e.map = null; }
+  recharge.forEach(swap); splats.forEach(swap);
+  if (wanted) wanted = { x: wanted.y, y: wanted.x };
+  particles = []; floats = []; rings = []; beams = [];
+  distP = distA = distS = null;
 }
 function newGame(from) {
   level = (from && from.level) || 1;
@@ -1340,26 +1418,34 @@ const ctx = canvas.getContext('2d');
 const mazeC = document.createElement('canvas');
 const board = document.getElementById('board');
 const stage = document.getElementById('stage');
-let K = 1;
+let K = 1, crop = 0, UI = 1;               // recorte de los muros laterales y tamaño de los textos en pantallas chicas
 
+const touch = !!window.matchMedia && matchMedia('(pointer: coarse)').matches;
+function reshape() {
+  if (document.activeElement && document.activeElement.id === 'nick') return;   // el teclado encoge la ventana, pero no es un giro
+  if (isTall() !== ROWS > COLS) { turn(); if (state === 'play') togglePause(); }
+  fit();
+}
 function fit() {
   const r = stage.getBoundingClientRect();
   const cs = getComputedStyle(stage);
   const aw = r.width - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
   const ah = r.height - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
-  const s = Math.max(0.3, Math.min(aw / W, ah / H, 1.8));
-  board.style.width = Math.floor(W * s) + 'px';
+  crop = touch ? T * 0.68 : 0;
+  const vw = W - 2 * crop, s = Math.max(0.3, Math.min(aw / vw, ah / H, 1.8));
+  UI = s < 0.9 ? Math.min(1.35, 1 / s) : 1;
+  board.style.width = Math.floor(vw * s) + 'px';
   board.style.height = Math.floor(H * s) + 'px';
   const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
   K = s * dpr;
-  canvas.width = Math.round(W * K);
+  canvas.width = Math.round(vw * K);
   canvas.height = Math.round(H * K);
   renderMaze();
 }
 function renderMaze() {
   mazeC.width = canvas.width; mazeC.height = canvas.height;
   const c = mazeC.getContext('2d');
-  c.setTransform(K, 0, 0, K, 0, 0);
+  c.setTransform(K, 0, 0, K, -crop * K, 0);
   const th = THEMES[(level - 1) % THEMES.length];
   const rnd = mulberry32(4242 + level * 131);
   // casco de la estación
@@ -1470,6 +1556,7 @@ function renderMaze() {
   c.textBaseline = 'middle';
   c.fillStyle = 'rgba(255,255,255,.3)';
   c.textAlign = 'left';
+  if (touch) return;                      // en el teléfono ese espacio es para la radio y las barras
   drawEmblem(c, 18, H - T / 2, 0.62, 0.45);
   c.fillText('ESTACIÓN KEPLER-9 · CUBIERTA ' + pad(level, 2), 32, H - T / 2 + 1);
   c.textAlign = 'right';
@@ -2130,24 +2217,28 @@ function drawUnit(c, b, scared) {
   c.restore();
 }
 function banner(c, big, small, color) {
-  c.fillStyle = 'rgba(7,18,25,.82)';
-  c.fillRect(0, H / 2 - 44, W, 88);
-  c.fillStyle = color; c.fillRect(0, H / 2 - 44, W, 2); c.fillRect(0, H / 2 + 42, W, 2);
+  const mw = W - 2 * crop - 24, small1 = 13 * UI;
+  c.font = '600 ' + small1 + "px 'IBM Plex Mono', monospace";
+  const lines = [''];
+  for (const w of small.split(' ')) { const l = lines[lines.length - 1], n = l ? l + ' ' + w : w; if (l && c.measureText(n).width > mw) lines.push(w); else lines[lines.length - 1] = n; }
+  const lh = 18 * UI, half = 34 + lines.length * lh / 2 + 1, top = H / 2 - half;
+  c.fillStyle = 'rgba(7,18,25,.86)'; c.fillRect(0, top, W, half * 2);
+  c.fillStyle = color; c.fillRect(0, top, W, 2); c.fillRect(0, top + half * 2 - 2, W, 2);
   c.textAlign = 'center'; c.textBaseline = 'middle';
   c.fillStyle = '#e6f0f2';
   c.font = "900 34px Tektur, 'Trebuchet MS', sans-serif";
-  c.fillText(big, W / 2, H / 2 - 8);
+  c.fillText(big, W / 2, top + 36, mw);
   c.fillStyle = color;
-  c.font = "600 13px 'IBM Plex Mono', monospace";
-  c.fillText(small, W / 2, H / 2 + 22);
+  c.font = '600 ' + small1 + "px 'IBM Plex Mono', monospace";
+  lines.forEach((l, i) => c.fillText(l, W / 2, top + 58 + lh * (i + 0.5)));
 }
 function draw() {
   const c = ctx;
-  c.setTransform(K, 0, 0, K, 0, 0);
+  c.setTransform(K, 0, 0, K, -crop * K, 0);
   c.clearRect(0, 0, W, H);
   c.save();
   if (shake > 0) c.translate((Math.random() - .5) * shake * 10, (Math.random() - .5) * shake * 10);
-  c.drawImage(mazeC, 0, 0, W, H);
+  c.drawImage(mazeC, crop, 0, W - 2 * crop, H);
 
   // manchas que dejan los reptadores cazados
   for (const s of splats) {
@@ -2263,7 +2354,7 @@ function draw() {
   }
   c.globalAlpha = 1;
   c.textAlign = 'center'; c.textBaseline = 'middle';
-  c.font = "700 15px Tektur, 'Trebuchet MS', sans-serif";
+  c.font = '700 ' + 15 * UI + "px Tektur, 'Trebuchet MS', sans-serif";
   for (const f of floats) {
     c.globalAlpha = Math.min(1, f.life * 2);
     c.fillStyle = '#ffe08a';
@@ -2274,34 +2365,34 @@ function draw() {
 
   // barra de centinelas en el muro superior
   if (sentinels.length) {
-    const bw = 220, bx = (W - bw) / 2 + 40, frac = Math.max(0, sentTime / cfg.sentTime);
-    c.fillStyle = 'rgba(7,18,25,.85)'; c.fillRect(bx - 92, 8, bw + 100, 20);
+    const lab = 92 * UI, bw = touch ? 190 : 220, bx = (W - bw + lab) / 2 - 4, frac = Math.max(0, sentTime / cfg.sentTime);
+    c.fillStyle = 'rgba(7,18,25,.85)'; c.fillRect(bx - lab, 6, bw + lab + 8, 24);
     c.fillStyle = '#ffb84d';
-    c.font = "700 11px Tektur, 'Trebuchet MS', sans-serif";
+    c.font = '700 ' + 11 * UI + "px Tektur, 'Trebuchet MS', sans-serif";
     c.textAlign = 'left'; c.textBaseline = 'middle';
-    c.fillText(sentinels.length > 1 ? 'CENTINELAS' : 'CENTINELA', bx - 85, 18.5);
+    c.fillText(sentinels.length > 1 ? 'CENTINELAS' : 'CENTINELA', bx - lab + 7, 18.5);
     c.fillStyle = 'rgba(255,184,77,.22)'; c.fillRect(bx, 14, bw, 8);
     c.fillStyle = frac < 0.25 && Math.floor(time * 8) % 2 ? '#fff7e0' : '#ffb84d';
     c.fillRect(bx, 14, bw * frac, 8);
   }
 
   else if (cfg.final && boss && boss.state !== 'dead' && state !== 'ready') {
-    const bw = 250, bx = W / 2 - bw / 2 + 74, n = boss.maxHp;      // vida del jefe final
-    c.fillStyle = 'rgba(7,18,25,.88)'; c.fillRect(bx - 156, 7, bw + 164, 22);
-    c.fillStyle = RACES[race].jefeCol; c.font = "700 11px Tektur, 'Trebuchet MS', sans-serif"; c.textAlign = 'left'; c.textBaseline = 'middle';
-    c.fillText(bossName().replace(/^(la|el) /, '').toUpperCase(), bx - 148, 18.5);
+    const lab = 156 * Math.min(UI, 1.2), bw = touch ? 230 : 250, bx = (W - bw + lab) / 2 - 4, n = boss.maxHp;      // vida del jefe final
+    c.fillStyle = 'rgba(7,18,25,.88)'; c.fillRect(bx - lab, 6, bw + lab + 8, 24);
+    c.fillStyle = RACES[race].jefeCol; c.font = '700 ' + 11 * Math.min(UI, 1.2) + "px Tektur, 'Trebuchet MS', sans-serif"; c.textAlign = 'left'; c.textBaseline = 'middle';
+    c.fillText(bossName().replace(/^(la|el) /, '').toUpperCase(), bx - lab + 8, 18.5);
     for (let i = 0; i < n; i++) { c.fillStyle = i < boss.hp ? RACES[race].jefeCol : 'rgba(255,255,255,.14)'; c.fillRect(bx + i * bw / n, 13, bw / n - 3, 10); }
   }
 
   // radio del soldado en el muro inferior
   if (radioT > 0 && radioText) {
     c.globalAlpha = Math.min(1, radioT * 2);
-    c.font = "600 12px 'IBM Plex Mono', monospace";
+    c.font = '600 ' + 12 * UI + "px 'IBM Plex Mono', monospace";
     c.textAlign = 'center'; c.textBaseline = 'middle';
-    const tw = c.measureText(radioText).width + 44;
+    const tw = Math.min(W - 2 * crop - 8, c.measureText(radioText).width + 44);
     c.fillStyle = 'rgba(7,18,25,.9)'; c.fillRect(W / 2 - tw / 2, H - T + 7, tw, T - 14);
     c.fillStyle = '#5fe6ff'; c.fillRect(W / 2 - tw / 2, H - T + 7, 3, T - 14);
-    c.fillStyle = '#e6f0f2'; c.fillText('» ' + radioText, W / 2 + 4, H - T / 2 + 1);
+    c.fillStyle = '#e6f0f2'; c.fillText('» ' + radioText, W / 2 + 4, H - T / 2 + 1, tw - 14);
     c.globalAlpha = 1;
   }
 
@@ -2309,7 +2400,7 @@ function draw() {
     const col = THEMES[(level - 1) % THEMES.length].edge, R = RACES[race], [a, b] = cfg.mix, n = cfg.bugs - a - b;
     const say1 = (k, one, many) => k + ' ' + (k === 1 ? one.toLowerCase() : many);
     if (cfg.final) banner(c, 'DUELO FINAL · SECTOR ' + pad(level, 2), 'Derrota ' + toBoss(bossName()) + '. Las balizas se recargan', R.jefeCol);
-    else banner(c, 'SECTOR ' + pad(level, 2), [n > 0 && n + ' ' + R.muchos, a && say1(a, R.units[0].nombre, R.units[0].muchos), b && say1(b, R.units[1].nombre, R.units[1].muchos), cfg.boss && R.jefe].filter(Boolean).join(', ') + ' · prepárate', col);
+    else banner(c, 'SECTOR ' + pad(level, 2), [n > 0 && say1(n, R.muchos.replace(/(or)?es$|s$/, '$1'), R.muchos), a && say1(a, R.units[0].nombre, R.units[0].muchos), b && say1(b, R.units[1].nombre, R.units[1].muchos), cfg.boss && R.jefe].filter(Boolean).join(', ') + ' · prepárate', col);
   } else if (state === 'clear') {
     if (cfg.final) banner(c, 'CAPÍTULO ' + cfg.ch + ' SUPERADO', '+' + 500 * level + ' puntos y una vida extra', '#ffcf4d');
     else banner(c, 'SECTOR DESPEJADO', '+' + 500 * level + ' puntos · siguiente sector', '#ffb84d');
@@ -2426,7 +2517,7 @@ function showPanel() {
     primary = a.firstChild.onclick;
     a.append(button('Top 10', 'ghost', () => setState('scores')));
     const h = document.createElement('p');
-    h.innerHTML = '<span class="key-only">Muévete con las flechas o W A S D.</span><span class="touch-only">Desliza el dedo o usa el mando.</span> Recoge todas las celdas. Las balizas de las esquinas llaman a un centinela que caza por ti.';
+    h.innerHTML = '<span class="key-only">Muévete con las flechas o W A S D.</span><span class="touch-only">Desliza el dedo por el laberinto o arrastra el pulgar por el mando.</span> Recoge todas las celdas. Las balizas de las esquinas llaman a un centinela que caza por ti.';
     // quien ya superó un capítulo sabe jugar: en lugar de la ayuda ve dónde puede empezar
     if (reached < 2) a.appendChild(h); else chapters(a);
   } else if (state === 'scores') {
@@ -2529,19 +2620,43 @@ addEventListener('keydown', e => {
 $('btnPause').onclick = e => { e.currentTarget.blur(); togglePause(); };
 $('btnMusic').onclick = e => { e.currentTarget.blur(); audio(); toggleMusic(); };
 $('btnMute').onclick = e => { e.currentTarget.blur(); audio(); toggleMute(); };
-for (const b of document.querySelectorAll('#dpad button')) {
-  b.addEventListener('pointerdown', e => {
-    e.preventDefault(); audio();
-    const [x, y] = b.dataset.d.split(',').map(Number);
-    wanted = { x, y };
-  });
+// el mando es una sola superficie: manda la zona que está bajo el dedo, aunque se deslice
+const dpad = $('dpad'), keysPad = [...dpad.querySelectorAll('button')];
+let padId = null;
+function padAt(e) {
+  const hit = keysPad.map(b => {
+    const q = b.getBoundingClientRect(), dx = Math.max(q.left - e.clientX, 0, e.clientX - q.right), dy = Math.max(q.top - e.clientY, 0, e.clientY - q.bottom);
+    return [Math.hypot(dx, dy), b];
+  }).sort((a, b) => a[0] - b[0])[0][1];
+  if (hit.classList.contains('on')) return;
+  keysPad.forEach(b => b.classList.toggle('on', b === hit));
+  const [x, y] = hit.dataset.d.split(',').map(Number);
+  wanted = { x, y };
 }
+const pad0 = $('dpad').parentElement;
+pad0.addEventListener('pointerdown', e => { if (getComputedStyle(dpad).display === 'none') return; e.preventDefault(); audio(); padId = e.pointerId; keysPad.forEach(b => b.classList.remove('on')); padAt(e); });
+addEventListener('pointermove', e => { if (e.pointerId === padId) padAt(e); });
+const padUp = e => { if (e.pointerId === padId) { padId = null; keysPad.forEach(b => b.classList.remove('on')); } };
+addEventListener('pointerup', padUp); addEventListener('pointercancel', padUp);
+for (const b of keysPad) b.onclick = () => { const [x, y] = b.dataset.d.split(',').map(Number); wanted = { x, y }; };   // lectores de pantalla y teclado
+// ajustes solo táctiles: ocultar el mando y pantalla completa
+let padOn = true;
+try { padOn = localStorage.getItem('nido-estelar-mando') !== 'no'; } catch (e) {}
+function showPad() {
+  document.body.classList.toggle('sin-mando', !padOn);
+  $('btnPad').textContent = padOn ? 'Mando sí' : 'Mando no'; $('btnPad').setAttribute('aria-pressed', String(padOn));
+}
+showPad();
+$('btnPad').onclick = e => { e.currentTarget.blur(); padOn = !padOn; try { localStorage.setItem('nido-estelar-mando', padOn ? 'si' : 'no'); } catch (x) {} showPad(); };
+$('btnFull').hidden = !document.fullscreenEnabled;
+$('btnFull').onclick = e => { e.currentTarget.blur(); const p = document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen({ navigationUI: 'hide' }); if (p && p.catch) p.catch(() => {}); };
+document.addEventListener('fullscreenchange', () => { $('btnFull').textContent = document.fullscreenElement ? 'Reducir' : 'Ampliar'; });
 let swipe = null;
 stage.addEventListener('pointerdown', e => { if (e.target.closest('button, .panel')) return; audio(); swipe = { x: e.clientX, y: e.clientY }; });
 stage.addEventListener('pointermove', e => {
   if (!swipe) return;
   const dx = e.clientX - swipe.x, dy = e.clientY - swipe.y;
-  if (Math.max(Math.abs(dx), Math.abs(dy)) < 16) return;
+  if (Math.max(Math.abs(dx), Math.abs(dy)) < 12) return;
   wanted = Math.abs(dx) > Math.abs(dy) ? { x: Math.sign(dx), y: 0 } : { x: 0, y: Math.sign(dy) };
   swipe = { x: e.clientX, y: e.clientY };
 });
@@ -2551,7 +2666,9 @@ addEventListener('blur', () => { if (state === 'play') togglePause(); });
 document.addEventListener('visibilitychange', () => { if (document.hidden && state === 'play') togglePause(); });
 document.addEventListener('visibilitychange', () => { if (document.hidden) record(); });
 addEventListener('pagehide', record);
-addEventListener('resize', fit);
+addEventListener('resize', reshape);
+if (window.ResizeObserver) new ResizeObserver(() => { const r = stage.getBoundingClientRect(), k = r.width + 'x' + r.height; if (k !== fitKey) { fitKey = k; fit(); } }).observe(stage);
+let fitKey = '';
 
 /* ---------- Bucle principal ---------- */
 let last = 0, animTick = false;
@@ -2581,7 +2698,7 @@ if (hot && hot.ready) hot.ready(start); else start((hot && hot.data) || {});
 
 // gancho mínimo para pruebas automáticas
 window.__nido = {
-  info: () => ({ hero, race, shield, state, level, score, lives, remaining, bugs: bugs.map(b => b.state), sentinels: sentinels.length, boss: boss && { state: boss.state, hp: boss.hp }, ally: !!ally, dog: !!dog, units: bugs.map(b => (b.mini ? "cría" : b.unit) + (b.elite ? "*" : "")), core: core.on, coreKills: core.kills, px: player && px(player), py: player && py(player) }),
+  info: () => ({ cols: COLS, rows: ROWS, tile: T * K / Math.min(window.devicePixelRatio || 1, 2.5), wanted, hero, race, shield, state, level, score, lives, remaining, bugs: bugs.map(b => b.state), sentinels: sentinels.length, boss: boss && { state: boss.state, hp: boss.hp }, ally: !!ally, dog: !!dog, units: bugs.map(b => (b.mini ? "cría" : b.unit) + (b.elite ? "*" : "")), core: core.on, coreKills: core.kills, px: player && px(player), py: player && py(player) }),
 };
 })();
 </script>
