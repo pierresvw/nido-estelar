@@ -389,7 +389,17 @@ body:is([data-state="title"], [data-state="scores"], [data-state="over"], [data-
   .wide .actions { padding: 8px 0 10px; }
   .wide .actions .btn:not(.small) { padding: 10px 20px; }
 }
+@media (pointer: coarse) and (max-width: 720px) {
+  .wide .chapters { width: 100%; flex-wrap: nowrap; overflow-x: auto; }
+  .wide .chapters .btn { flex: none; padding: 8px 10px; letter-spacing: .06em; }
+  .wide .chapters span { flex: none; font-size: 12px; }
+}
+@media (pointer: coarse) and (orientation: portrait) and (max-width: 720px) and (max-height: 740px) {
+  .wide:has(.chapters) .heroe .cards canvas { max-height: 8.5dvh; }
+}
+@media (pointer: coarse) and (orientation: landscape) and (max-height: 520px) { .fin .top td { padding: 2px 8px; } .fin.panel { padding: 10px 16px; } .fin .col { gap: 8px; } .fin h2 { font-size: 19px; } .fin .actions .btn { padding: 9px 14px; font-size: 12px; letter-spacing: .06em; } }
 @media (pointer: coarse) and (orientation: portrait) and (max-width: 720px) and (max-height: 630px) {
+  .wide:has(.chapters) .note { display: none; }
   .heroe .cards canvas { max-height: 10.5dvh; }
   .sws legend { display: none; }
 }
@@ -697,14 +707,27 @@ function record() {
   top10 = top10.filter(r => r.id !== id).concat({ id, n: nick || 'Jugador', p: score, s: level }).sort((a, b) => b.p - a.p).slice(0, TOP_N);
   try { localStorage.setItem(TOP_KEY, JSON.stringify(top10)); } catch (e) {}
 }
-// capítulo más alto alcanzado: desde el menú se puede empezar en cualquiera de ellos
-const CHAPTER_KEY = 'nido-estelar-capitulo';
-let reached = 1;
-try { reached = Math.max(1, Math.min(99, parseInt(localStorage.getItem(CHAPTER_KEY), 10) || 1)); } catch (e) {}
+/* Hitos: al llegar a un duelo final (10, 20…) o a un capítulo nuevo (11, 21…) se guarda el avance.
+   milestone(L) es el último hito que ya se alcanzó al estar en el sector L; 0 si aún no hay ninguno. */
+const SAVE_KEY = 'nido-estelar-avance', CHAPTER_KEY = 'nido-estelar-capitulo';
+const milestone = L => L < CAP ? 0 : L % CAP === 0 ? L : (chapterOf(L) - 1) * CAP + 1;
+let saved = 0, savedNow = false;
+try {
+  const old = parseInt(localStorage.getItem(CHAPTER_KEY), 10) || 1;       // así se guardaba antes
+  saved = milestone(Math.max(0, Math.min(990, parseInt(localStorage.getItem(SAVE_KEY), 10) || 0, 990)) || (Math.min(99, Math.max(1, old)) - 1) * CAP + 1);
+} catch (e) {}
 function unlock(L) {
-  if (chapterOf(L) <= reached) return;
-  reached = chapterOf(L);
-  try { localStorage.setItem(CHAPTER_KEY, String(reached)); } catch (e) {}
+  const m = milestone(L);
+  if (m <= saved) return;
+  saved = m;
+  try { localStorage.setItem(SAVE_KEY, String(m)); } catch (e) {}
+}
+// sectores donde se puede empezar: el comienzo de cada capítulo y, si aún no cae, el duelo pendiente
+function starts() {
+  const list = [];
+  for (let L = CAP + 1; L <= saved; L += CAP) list.push(L);
+  if (saved && saved % CAP === 0) list.push(saved);
+  return list.reverse();                     // el más reciente, primero
 }
 
 try { best = parseInt(localStorage.getItem(BEST_KEY), 10) || 0; } catch (e) { best = 0; }
@@ -831,7 +854,7 @@ function turn() {
 }
 function newGame(from) {
   level = (from && from.level) || 1;
-  unlock(level);
+  unlock(level); savedNow = false;
   run = (from && from.run) || Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
   score = (from && from.score) || 0;
   lives = (from && from.lives) || 3;
@@ -989,6 +1012,7 @@ function killPlayer() {
   burst(px(player), py(player), HEROES[hero].col, 14, 5);
   shake = 0.5;
   at(px(player), sfx.death);
+  savedNow = false;
   setState('dying');
   return true;
 }
@@ -1197,7 +1221,7 @@ function takeCore() {
 function update(dt) {
   time += dt;
   stateT += dt;
-  if (state === 'ready') { if (stateT > (cfg.final ? 2.6 : 1.7)) setState('play'); }
+  if (state === 'ready') { if (stateT > (cfg.final ? 3 : 1.7)) setState('play'); }
   else if (state === 'play') updatePlay(dt);
   else if (state === 'dying') {
     if (stateT > 1.4) {
@@ -1214,7 +1238,7 @@ function update(dt) {
     }
     if (stateT > (cfg.final ? 4.6 : 3.4)) {
       const chapter = cfg.final;
-      level++; unlock(level); buildLevel();
+      level++; unlock(level); savedNow = level % CAP === 0; buildLevel();
       if (chapter) setState('chapter'); else { setState('ready'); say('ready', true); }
     }
   }
@@ -2486,7 +2510,7 @@ function draw() {
   if (state === 'ready') {
     const col = THEMES[(level - 1) % THEMES.length].edge, R = RACES[race], [a, b] = cfg.mix, n = cfg.bugs - a - b;
     const say1 = (k, one, many) => k + ' ' + (k === 1 ? one.toLowerCase() : many);
-    if (cfg.final) banner(c, 'DUELO FINAL · SECTOR ' + pad(level, 2), 'Derrota ' + toBoss(bossName()) + '. Las balizas se recargan', R.jefeCol);
+    if (cfg.final) banner(c, 'DUELO FINAL · SECTOR ' + pad(level, 2), 'Derrota ' + toBoss(bossName()) + '. Las balizas se recargan' + (savedNow ? ' · Avance guardado' : ''), R.jefeCol);
     else banner(c, 'SECTOR ' + pad(level, 2), [n > 0 && say1(n, R.muchos.replace(/(or)?es$|s$/, '$1'), R.muchos), a && say1(a, R.units[0].nombre, R.units[0].muchos), b && say1(b, R.units[1].nombre, R.units[1].muchos), cfg.boss && R.jefe].filter(Boolean).join(', ') + ' · prepárate', col);
   } else if (state === 'clear') {
     if (cfg.final) banner(c, 'CAPÍTULO ' + cfg.ch + ' SUPERADO', '+' + 500 * level + ' puntos y una vida extra', '#ffcf4d');
@@ -2577,15 +2601,13 @@ function showPanel() {
     paint(!!NUBE.proyecto);
     if (NUBE.proyecto) syncTop().then(() => { if (box.isConnected) paint(false); });
   };
-  const chapters = box => {
-    if (reached < 2) return;
+  const chapters = (box, skip) => {
+    const list = starts().filter(L => L !== skip);
+    if (!list.length) return;
     const d = el('div', 'chapters', '<span id="capLabel">Empezar en</span>');
     if (box) box.append(d);
     d.setAttribute('role', 'group'); d.setAttribute('aria-labelledby', 'capLabel');
-    for (let ch = 2; ch <= reached; ch++) {
-      const L = (ch - 1) * CAP + 1, b = button('Sector ' + L, 'ghost small', go({ level: L }));
-      b.setAttribute('aria-label', 'Empezar en el capítulo ' + ch + ', sector ' + L); d.append(b);
-    }
+    for (const L of list) d.append(button('Sector ' + L, 'ghost small', go({ level: L })));
   };
   if (state === 'title') {
     const head = el('div', 'head', '<h2>Elige quién entra al nido</h2><label class="nick" for="nick">' + (NUBE.proyecto ? 'Tu nick (lo verán todos)' : 'Tu nick') + ' <input id="nick" type="text" maxlength="12" autocomplete="nickname" spellcheck="false" placeholder="Jugador"></label>');
@@ -2607,7 +2629,7 @@ function showPanel() {
     const h = document.createElement('p');
     h.innerHTML = '<span class="key-only">Muévete con las flechas o W A S D. </span>Recoge todas las celdas. Las balizas de las esquinas llaman a un centinela que caza por ti.';
     // quien ya superó un capítulo sabe jugar: en lugar de la ayuda ve dónde puede empezar
-    if (reached < 2) a.appendChild(h); else chapters(a);
+    if (!starts().length) a.appendChild(h); else chapters(a);
   } else if (state === 'scores') {
     el('h2', '', NUBE.proyecto ? 'Top 10 de todos' : 'Top 10');
     ranking();
@@ -2628,6 +2650,7 @@ function showPanel() {
     else item((c, t) => { c.strokeStyle = '#ffcf4d'; c.lineWidth = 2; c.setLineDash([6, 5]); c.beginPath(); c.arc(48, 42, 38, 0, 6.2832); c.stroke(); c.setLineDash([]); R.draw(c, 48, 42, -0.12, t * 9, false, 2); }, 'Más unidades de élite', 'Llevan un aro dorado y aguantan un golpe extra.');
     if (ch === 2) item((c, t) => drawDog(c, 46, 42, -0.12, t * 9, 2.4), 'Aliada nueva: Cometa', 'Toma el núcleo y te escolta. Rompe a los enemigos que congele con su ladrido.');
     if (ch === 3) item((c, t) => { drawTrooper(c, 26, 42, -0.12, t * 9, 1.6, VETERAN); drawDog(c, 68, 42, -0.12, t * 9, 1.5); }, 'Refuerzo doble', 'Desde ahora el núcleo trae al Veterano y a Cometa juntos.');
+    el('p', 'place', 'Avance guardado: si pierdes, puedes volver a empezar en el sector ' + level + '.');
     const a = el('div', 'actions'), b = button('Seguir al sector ' + level, '', () => { audio(); sfx.start(); setState('ready'); say('ready', true); });
     a.append(b); primary = b.onclick;
   } else if (state === 'paused') {
@@ -2641,9 +2664,11 @@ function showPanel() {
     el('p', 'tag', 'Fin de la partida');
     el('h2', '', score >= best && score > 0 ? 'Nuevo récord. El nido ganó esta vez' : 'El nido ganó esta vez');
     el('div', 'scoreline', '<div class="stat"><small>Puntos</small><b>' + pad(score, 6) + '</b></div><div class="stat"><small>Sector alcanzado</small><b>' + pad(level, 2) + '</b></div><div class="stat"><small>Récord</small><b>' + pad(best, 6) + '</b></div>');
-    const a = el('div', 'actions'), b = button('Jugar otra vez', '', go());
-    a.append(b, button('Cambiar de héroe', 'ghost', () => setState('title'))); primary = b.onclick;
-    chapters();
+    const a = el('div', 'actions'), m = milestone(level);
+    const b = m ? button('Reintentar desde el sector ' + m, '', go({ level: m })) : button('Jugar otra vez', '', go());
+    a.append(b); if (m) a.append(button('Empezar desde el 1', 'ghost', go()));
+    a.append(button('Cambiar de héroe', 'ghost', () => setState('title'))); primary = b.onclick;
+    chapters(null, m);
     host = panel;
     ranking(true);
   }
@@ -2830,7 +2855,7 @@ if (hot && hot.ready) hot.ready(start); else start((hot && hot.data) || {});
 
 // gancho mínimo para pruebas automáticas
 window.__nido = {
-  info: () => ({ cols: COLS, rows: ROWS, tile: T * K / Math.min(window.devicePixelRatio || 1, 2.5), wanted, wanted2, hero, race, shield, state, level, score, lives, remaining, bugs: bugs.map(b => b.state), sentinels: sentinels.length, boss: boss && { state: boss.state, hp: boss.hp }, ally: !!ally, dog: !!dog, units: bugs.map(b => (b.mini ? "cría" : b.unit) + (b.elite ? "*" : "")), core: core.on, coreKills: core.kills, px: player && px(player), py: player && py(player) }),
+  info: () => ({ saved, cols: COLS, rows: ROWS, tile: T * K / Math.min(window.devicePixelRatio || 1, 2.5), wanted, wanted2, hero, race, shield, state, level, score, lives, remaining, bugs: bugs.map(b => b.state), sentinels: sentinels.length, boss: boss && { state: boss.state, hp: boss.hp }, ally: !!ally, dog: !!dog, units: bugs.map(b => (b.mini ? "cría" : b.unit) + (b.elite ? "*" : "")), core: core.on, coreKills: core.kills, px: player && px(player), py: player && py(player) }),
 };
 })();
 </script>
