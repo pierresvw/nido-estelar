@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Nido Estelar</title>
-<meta name="claude:search" content="Nido Estelar es un videojuego original de laberinto para el navegador. Manejas a un soldado espacial que recoge celdas de energía mientras lo persiguen reptadores alienígenas que salen de un nido; al tomar una baliza aparecen dos centinelas de plasma que cazan a los reptadores. Tiene sectores con dificultad creciente, laberintos distintos en cada nivel, estética de ciencia ficción oscura y controles de teclado y táctiles. Juego arcade de persecución en laberinto, maze chase.">
+<meta name="claude:search" content="Nido Estelar es un videojuego original de laberinto para el navegador. Manejas a un soldado espacial que recoge celdas de energía mientras lo persiguen reptadores alienígenas que salen de un nido; al tomar una baliza aparece un centinela de plasma que caza a los reptadores. Cada tres sectores sale una jefa, la Matriarca, y un aliado puede venir a ayudar. Tiene dificultad creciente, laberintos distintos en cada nivel, estética de ciencia ficción oscura y controles de teclado y táctiles. Arcade de laberinto, maze chase.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=Tektur:wght@500;700;900&display=swap" rel="stylesheet">
@@ -292,8 +292,11 @@ function cfgFor(L) {
     bugs: Math.min(6, 3 + Math.floor(L / 2)),
     bugSpeed: Math.min(5.8, 4.1 + 0.28 * (L - 1)),
     eps: Math.max(0.04, 0.30 - 0.04 * (L - 1)),       // cuánto se equivocan al perseguir
-    sentTime: Math.max(4.5, 8 - 0.4 * (L - 1)),       // segundos que duran los centinelas
-    respawn: Math.max(2, 5 - 0.4 * (L - 1)),          // segundos hasta que un reptador vuelve a salir
+    sentTime: Math.max(4, 6.5 - 0.3 * (L - 1)),         // segundos que duran los centinelas
+    respawn: Math.max(2, 5 - 0.4 * (L - 1)),
+    boss: L % 3 === 0,                                // la Matriarca sale cada tres sectores
+    bossHp: Math.min(5, 2 + Math.floor(L / 3)),
+    core: L % 2 === 0 || L % 3 === 0,                 // sectores donde puede formarse el núcleo          // segundos hasta que un reptador vuelve a salir
   };
 }
 
@@ -371,6 +374,10 @@ let state = 'title', stateT = 0, pausedFrom = null;
 let time = 0, walk = 0, shake = 0;
 let player = null, bugs = [], sentinels = [];
 let sentTime = 0, combo = 0;
+let boss = null, ally = null, allyT = 0, boost = 0;
+let core = { kills: 0, on: false, t: 0 };
+let lastDanger = 0;
+let totalCells = 0, halfSaid = false, fewSaid = false, nextMilestone = 1000, fireT = 0;
 let wanted = null;
 let particles = [], floats = [], rings = [], beams = [], splats = [];
 let distP = null, distA = null, distS = null;
@@ -440,6 +447,8 @@ function buildLevel() {
     pick[idx(x, y)] = 1; remaining++;
   }
   for (const [x, y] of [[1, 1], [COLS - 2, 1], [1, ROWS - 2], [COLS - 2, ROWS - 2]]) pick[idx(x, y)] = 2;
+  totalCells = remaining; halfSaid = false; fewSaid = false;
+  boss = cfg.boss ? Object.assign(mkEnt(NEST.x, NEST.y, 5), { hp: cfg.bossHp, maxHp: cfg.bossHp, state: 'wait', timer: 7, inv: 0, stun: 0, phase: 0 }) : null;
   renderMaze();
   resetActors();
 }
@@ -454,21 +463,33 @@ function resetActors() {
     bugs.push(b);
   }
   sentinels = []; sentTime = 0; combo = 0;
+  ally = null; allyT = 0; boost = 0;
+  core = { kills: 0, on: false, t: 0 };
+  if (boss && boss.state !== 'dead') Object.assign(boss, { state: 'wait', timer: 7, x: NEST.x, y: NEST.y, dx: 0, dy: 0, t: 0, inv: 0, stun: 0 });
 }
 function newGame(from) {
   level = (from && from.level) || 1;
   score = (from && from.score) || 0;
   lives = (from && from.lives) || 3;
   nextLife = (Math.floor(score / 10000) + 1) * 10000;
+  nextMilestone = (Math.floor(score / 1000) + 1) * 1000;
   resume = null;
   particles = []; floats = []; rings = []; beams = []; splats = [];
   buildLevel();
   setState('ready');
-  say('ready');
+  say('ready', true);
 }
 function addScore(n) {
   score += n;
-  if (score >= nextLife) { nextLife += 10000; if (lives < 5) { lives++; sfx.life(); } }
+  if (score >= nextLife) { nextLife += 10000; if (lives < 5) { lives++; sfx.life(); say('life', true); } }
+  if (score >= nextMilestone) {
+    while (score >= nextMilestone) nextMilestone += 1000;
+    if (remaining > 0) {
+      sfx.milestone();
+      if (player) floats.push({ x: px(player), y: py(player) - 0.7, text: '¡' + (nextMilestone - 1000) + '!', life: 1.3 });
+      say('score');
+    }
+  }
   if (score > best) { best = score; try { localStorage.setItem(BEST_KEY, String(best)); } catch (e) {} }
 }
 
@@ -486,22 +507,25 @@ function arrivePlayer(e) {
   else { addScore(50); activate(e.x, e.y); }
   if (remaining === 0 && state === 'play') {
     addScore(500 * level);
-    sentinels = []; sentTime = 0;
-    sfx.clear();
-    say('clear');
+    sentinels = []; sentTime = 0; ally = null; core.on = false; boost = 0;
+    sfx.fanfare();
+    say('clear', true);
     setState('clear');
-  }
+  } else if (!halfSaid && remaining <= totalCells / 2) { halfSaid = true; say('half'); }
+  else if (!fewSaid && remaining <= 12) { fewSaid = true; say('few'); }
 }
 function activate(x, y) {
   sentTime = cfg.sentTime;
   sfx.beacon();
-  say('beacon');
+  sfx.boost();
+  boost = 2.6;
+  say('beacon', true);
   burst(x, y, '#ffb84d', 30, 6);
   rings.push({ x, y, r0: 0.2, r1: 2.6, life: 0.7, max: 0.7, color: '#ffb84d', w: 4 }, { x, y, r0: 0.1, r1: 1.5, life: 0.5, max: 0.5, color: '#fff7e0', w: 2.5 });
   beams.push({ x, y, life: 0.7, max: 0.7 });
   if (sentinels.length) return;       // ya están en el sector: solo se renueva el tiempo
   combo = 0;
-  sentinels = [mkEnt(x, y, SENTINEL_SPEED), mkEnt(x, y, SENTINEL_SPEED)];
+  sentinels = [mkEnt(x, y, SENTINEL_SPEED)];
   for (const b of bugs) if (b.state !== 'nest') flip(b);
 }
 function chooseBug(b) {
@@ -531,6 +555,9 @@ function killBug(b) {
   combo++;
   const pts = 200 * combo;
   addScore(pts);
+  sfx.combo(combo);
+  say('kill');
+  if (cfg.core && !core.on && !ally) { core.kills++; if (core.kills >= 3) formCore(); }
   burst(px(b), py(b), '#7ddc4a', 22, 6);
   splats.push({ x: px(b), y: py(b), life: 7, seed: (Math.random() * 1e9) | 0 });
   rings.push({ x: px(b), y: py(b), r0: 0.2, r1: 1.2, life: 0.35, max: 0.35, color: '#ffe08a', w: 3 });
@@ -550,6 +577,9 @@ function killPlayer() {
 function updatePlay(dt) {
   // soldado
   if (wanted && player.t > 0 && wanted.x === -player.dx && wanted.y === -player.dy) flip(player);
+  boost = Math.max(0, boost - dt);
+  player.speed = PLAYER_SPEED * (boost > 0 ? 1.3 : 1);
+  if (boost > 0 && (player.dx || player.dy) && Math.random() < 0.7) particles.push({ x: px(player) - player.dx * 0.3, y: py(player) - player.dy * 0.3, vx: 0, vy: 0, life: .3, max: .3, color: '#5fe6ff', size: 3 });
   advance(player, dt, choosePlayer, arrivePlayer);
   if (player.dx || player.dy) { player.face = { x: player.dx, y: player.dy }; walk += dt * 16; }
   if (state !== 'play') return;
@@ -562,11 +592,17 @@ function updatePlay(dt) {
   distA = bfs([[ax, ay]]);
   distS = sentinels.length ? bfs(sentinels.map(tileOf)) : null;
 
+  // si un reptador está muy cerca y no hay nadie que ayude, el soldado pide refuerzos por radio
+  if (!sentinels.length && !ally && time - lastDanger > 7 && bugs.some(b => b.state === 'hunt' && distP[idx(Math.round(px(b)), Math.round(py(b)))] <= 3)) {
+    lastDanger = time;
+    say('danger');
+  }
+
   // reptadores
   const fleeing = sentinels.length > 0;
   for (const b of bugs) {
     if (b.state === 'nest') {
-      if (!fleeing) {
+      if (!fleeing && !core.on) {
         b.timer -= dt;
         if (b.timer <= 0) {
           b.state = 'hunt'; b.age = 0;
@@ -582,12 +618,34 @@ function updatePlay(dt) {
     advance(b, dt, chooseBug);
   }
 
-  // centinelas
-  if (sentinels.length) {
-    sentTime -= dt;
+  // la Matriarca
+  if (boss && boss.state !== 'dead') {
+    if (boss.state === 'wait') {
+      if (!core.on) boss.timer -= dt;
+      if (boss.timer <= 0) {
+        boss.state = 'hunt'; boss.age = 0;
+        rings.push({ x: NEST.x, y: NEST.y, r0: 0.3, r1: 3, life: 0.9, max: 0.9, color: '#ff4fa3', w: 5 });
+        burst(NEST.x, NEST.y, '#ff4fa3', 30, 7);
+        shake = 0.5; sfx.bossWarn(); say('boss', true);
+      }
+    } else {
+      boss.age += dt;
+      boss.inv = Math.max(0, boss.inv - dt);
+      boss.stun = Math.max(0, boss.stun - dt);
+      boss.speed = Math.min(5.7, cfg.bugSpeed * 1.1) * (fleeing ? 0.8 : 1);
+      if (boss.stun <= 0) advance(boss, dt, chooseBoss);
+    }
+  }
+
+  // cazadores: el centinela y, si está, el Veterano
+  const hunters = ally ? sentinels.concat([ally]) : sentinels;
+  if (sentinels.length) sentTime -= dt;
+  if (ally) allyT -= dt;
+  if (hunters.length) {
     const live = bugs.filter(b => b.state !== 'nest');
+    if (boss && boss.state === 'hunt') live.push(boss);
     const taken = new Set();
-    for (const s of sentinels) {
+    for (const s of hunters) {
       s.age += dt;
       const ds = bfs([tileOf(s)]);
       let target = null, bd = 1e9;
@@ -597,24 +655,77 @@ function updatePlay(dt) {
         if (d < bd) { bd = d; target = b; }
       }
       if (target) { taken.add(target); s.map = bfs([tileOf(target)]); }
-      else s.map = bfs([[NEST.x, NEST.y]]);
+      else s.map = bfs([s === ally ? tileOf(player) : [NEST.x, NEST.y]]);
       advance(s, dt, chooseSentinel);
-      if (Math.random() < 0.5) particles.push({ x: px(s) + (Math.random() - .5) * .3, y: py(s) + (Math.random() - .5) * .3, vx: 0, vy: 0, life: .35, max: .35, color: '#ffb84d', size: 2 });
+      if (s !== ally && Math.random() < 0.5) particles.push({ x: px(s) + (Math.random() - .5) * .3, y: py(s) + (Math.random() - .5) * .3, vx: 0, vy: 0, life: .35, max: .35, color: '#ffb84d', size: 2 });
     }
+    if (ally && (ally.dx || ally.dy)) ally.face = { x: ally.dx, y: ally.dy };
   }
 
   // choques
   for (const b of bugs) {
     if (b.state === 'nest') continue;
     let dead = false;
-    for (const s of sentinels) { if (gap(b, s) < 0.75) { killBug(b); dead = true; break; } }
+    for (const s of hunters) { if (gap(b, s) < 0.75) { killBug(b); dead = true; break; } }
     if (!dead && gap(b, player) < 0.62) { killPlayer(); return; }
+  }
+  if (boss && boss.state === 'hunt') {
+    if (boss.inv <= 0) for (const s of hunters) { if (gap(boss, s) < 0.95) { hitBoss(); break; } }
+    if (boss.state === 'hunt' && gap(boss, player) < 0.8) { killPlayer(); return; }
+  }
+  // núcleo del centro
+  if (core.on) {
+    core.t -= dt;
+    if (Math.hypot(px(player) - NEST.x, py(player) - NEST.y) < 0.6) takeCore();
+    else if (core.t <= 0) { core.on = false; core.kills = 0; }
   }
   if (sentinels.length && sentTime <= 0) {
     for (const s of sentinels) burst(px(s), py(s), '#ffb84d', 12, 4);
     sentinels = []; sentTime = 0;
     sfx.fade();
   }
+  if (ally && allyT <= 0) { burst(px(ally), py(ally), '#ffcf4d', 16, 4); ally = null; sfx.fade(); }
+}
+function chooseBoss(b) {
+  let opts = DIRS.filter(d => open(b.x + d.x, b.y + d.y) && !(d.x === -b.dx && d.y === -b.dy));
+  if (!opts.length) opts = DIRS.filter(d => open(b.x + d.x, b.y + d.y));
+  if (!opts.length) return null;
+  if (Math.random() < 0.06) return opts[Math.floor(Math.random() * opts.length)];
+  return bestDir(opts, d => distP[idx(b.x + d.x, b.y + d.y)]);
+}
+function hitBoss() {
+  boss.hp--; boss.inv = 1.6; boss.stun = 0.5;
+  flip(boss);
+  burst(px(boss), py(boss), '#ff4fa3', 22, 6);
+  rings.push({ x: px(boss), y: py(boss), r0: 0.3, r1: 1.8, life: 0.4, max: 0.4, color: '#ffffff', w: 4 });
+  shake = 0.35;
+  if (boss.hp <= 0) {
+    boss.state = 'dead';
+    addScore(2000);
+    floats.push({ x: px(boss), y: py(boss), text: '+2000', life: 1.8 });
+    burst(px(boss), py(boss), '#ff4fa3', 40, 9); burst(px(boss), py(boss), '#7ddc4a', 30, 7); burst(px(boss), py(boss), '#fff7e0', 20, 5);
+    splats.push({ x: px(boss), y: py(boss), life: 9, seed: (Math.random() * 1e9) | 0 });
+    rings.push({ x: px(boss), y: py(boss), r0: 0.4, r1: 4, life: 0.9, max: 0.9, color: '#ff4fa3', w: 6 });
+    shake = 0.8;
+    sfx.bossDie(); say('bossDead', true);
+  } else { sfx.bossHit(); say('bossHit'); }
+}
+function formCore() {
+  core.on = true; core.t = 9;
+  rings.push({ x: NEST.x, y: NEST.y, r0: 2.5, r1: 0.3, life: 0.6, max: 0.6, color: '#5fe6ff', w: 4 });
+  sfx.core(); say('core', true);
+}
+function takeCore() {
+  core.on = false; core.kills = 0;
+  addScore(300);
+  floats.push({ x: NEST.x, y: NEST.y, text: '+300', life: 1.2 });
+  ally = mkEnt(NEST.x, NEST.y, 6.8);
+  ally.face = { x: 0, y: 1 };
+  allyT = 9;
+  burst(NEST.x, NEST.y, '#ffcf4d', 30, 6);
+  rings.push({ x: NEST.x, y: NEST.y, r0: 0.2, r1: 2.6, life: 0.7, max: 0.7, color: '#ffcf4d', w: 4 });
+  beams.push({ x: NEST.x, y: NEST.y, life: 0.7, max: 0.7 });
+  sfx.ally(); say('ally', true, 0.9);
 }
 function update(dt) {
   time += dt;
@@ -625,10 +736,16 @@ function update(dt) {
     if (stateT > 1.4) {
       lives--;
       if (lives <= 0) setState('over');
-      else { resetActors(); setState('ready'); say('back'); }
+      else { resetActors(); setState('ready'); say('back', true); }
     }
   } else if (state === 'clear') {
-    if (stateT > 2.2) { level++; buildLevel(); setState('ready'); say('ready'); }
+    fireT -= dt;
+    if (fireT <= 0) {
+      fireT = 0.14;
+      const cols = ['#ffb84d', '#5fe6ff', '#7ddc4a', '#ff4fa3', '#fff7e0'];
+      burst(1 + Math.random() * (COLS - 2), 1 + Math.random() * (ROWS - 2), cols[Math.floor(Math.random() * cols.length)], 24, 7);
+    }
+    if (stateT > 3.4) { level++; buildLevel(); setState('ready'); say('ready', true); }
   }
   if (state !== 'paused') {
     shake = Math.max(0, shake - dt);
@@ -726,28 +843,65 @@ function pickVoice() {
 }
 try { if ('speechSynthesis' in window) speechSynthesis.addEventListener('voiceschanged', pickVoice); } catch (e) {}
 const LINES = {
-  ready: ['Soldado en posición.', 'Armadura sellada. Avanzo.', 'Sector asignado. Entro.', 'Visor en línea. Vamos allá.'],
-  beacon: ['¡Centinelas, conmigo!', 'Baliza activa. Llegan refuerzos.', '¡Refuerzos de plasma!'],
-  clear: ['Sector limpio.', 'Zona asegurada.'],
-  back: ['Sigo en pie.', 'Otra vez. Con cuidado.'],
+  ready: ['Soldado en posición.', 'Armadura sellada. Avanzo.', 'Sector asignado. Entro.', 'Visor en línea. Vamos allá.', 'Cargador lleno. A trabajar.', 'Otro sector, otra limpieza.', 'Respiro hondo. Adelante.', 'Aquí Vanguardia. Entrando.'],
+  beacon: ['¡Centinela, conmigo!', 'Baliza activa. Llega el refuerzo.', '¡Refuerzo de plasma!', '¡Impulso inyectado! ¡A correr!', '¡Ahora corren ellos!', '¡Siento el impulso! ¡Vamos!'],
+  clear: ['Sector limpio.', 'Zona asegurada.', '¡Así se hace!', 'Otro sector en el bolsillo.', '¡Limpio! ¿Quién sigue?', '¡Victoria! Siguiente cubierta.'],
+  back: ['Sigo en pie.', 'Otra vez. Con cuidado.', 'Eso dolió. Vuelvo a entrar.', 'No me rindo tan fácil.'],
+  kill: ['¡Uno menos!', '¡Eso es!', '¡Fuera de mi estación!', '¡Buen golpe!', '¡Muere, reptador!', '¡Toma eso, bicho!', '¡Aplastado! ¡Ja, ja!', '¡Vuelve a tu nido!', '¡Otro bicho al suelo!'],
+  danger: ['¡Necesito refuerzos!', '¡Pido apoyo en mi posición!', '¡Los tengo encima!', '¡Me pisan los talones!', '¡Central, manden refuerzos ya!', '¡Me rodean! ¡Ayuda!', '¡Que alguien me cubra!'],
+  half: ['Mitad del sector. Sigo.', 'Voy por la mitad.', 'Medio sector limpio.'],
+  few: ['Quedan pocas celdas.', 'Casi lo tengo.', 'Un último esfuerzo.'],
+  boss: ['¡Contacto grande! ¡Es la Matriarca!', '¡La Matriarca salió del nido!', '¡Cuidado! ¡Viene la grande!'],
+  bossHit: ['¡Le dimos!', '¡Otra vez!', '¡Está herida!'],
+  bossDead: ['¡Matriarca abatida!', '¡Cayó la grande!', '¡La Matriarca no vuelve!'],
+  core: ['El núcleo está expuesto. ¡Al centro!', '¡Núcleo a la vista! ¡Voy por él!'],
+  ally: ['Veterano en línea. Yo te cubro.', 'Aquí el Veterano. Detrás de mí.', 'Veterano al frente. Despeja.'],
+  life: ['Vida extra. Se agradece.', '¡Una vida más!'],
+  score: ['¡Los puntos suben!', '¡Voy sumando!', '¡Buena racha!'],
 };
-function say(kind) {
+let lastSay = 0;
+function say(kind, force, pitch) {
+  const now = performance.now();
+  if (!force && now - lastSay < 2600) return;
+  lastSay = now;
   const list = LINES[kind];
   const text = list[Math.floor(Math.random() * list.length)];
   radioText = text; radioT = 2.8;
   if (muted || !ac) return;
-  noise(0.07, 0.035, 'bandpass', 1900, 1900, 0, 2);
+  const dur = 0.5 + text.length * 0.055;
+  noise(0.07, 0.04, 'bandpass', 1900, 1900, 0, 2);
   tone(1250, 0.05, 'square', 0.02);
+  noise(dur, 0.012, 'bandpass', 2400, 2400, 0.06, 1.2);
+  tone(900, 0.06, 'square', 0.018, 0, dur);
+  noise(0.05, 0.03, 'bandpass', 1900, 1900, dur + 0.05, 2);
   try {
     if (!('speechSynthesis' in window)) return;
     const u = new SpeechSynthesisUtterance(text);
     u.lang = voz ? voz.lang : 'es-ES';
     if (voz) u.voice = voz;
-    u.rate = 1.12; u.pitch = 0.55; u.volume = 0.9;
+    u.rate = 1.18; u.pitch = pitch || 0.45; u.volume = 1;
     speechSynthesis.cancel();
     speechSynthesis.speak(u);
   } catch (e) {}
 }
+// nota de metal para las fanfarrias
+function horn(freq, dur, vol, delay) {
+  if (!ac || muted) return;
+  try {
+    const t0 = ac.currentTime + (delay || 0);
+    const o = ac.createOscillator(), o2 = ac.createOscillator(), f = ac.createBiquadFilter(), g = ac.createGain();
+    o.type = 'sawtooth'; o2.type = 'square';
+    o.frequency.setValueAtTime(freq, t0); o2.frequency.setValueAtTime(freq * 1.005, t0);
+    f.type = 'lowpass'; f.frequency.setValueAtTime(900, t0); f.frequency.linearRampToValueAtTime(3200, t0 + 0.06);
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.linearRampToValueAtTime(vol, t0 + 0.03);
+    g.gain.setValueAtTime(vol, t0 + dur * 0.6);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    o.connect(f); o2.connect(f); f.connect(g); g.connect(ac.destination);
+    o.start(t0); o2.start(t0); o.stop(t0 + dur + 0.05); o2.stop(t0 + dur + 0.05);
+  } catch (e) {}
+}
+function drum(delay, vol) { tone(110, 0.22, 'sine', vol || 0.12, 45, delay); noise(0.08, 0.04, 'lowpass', 500, 200, delay, 1); }
 function hush() { try { if ('speechSynthesis' in window) speechSynthesis.cancel(); } catch (e) {} }
 const sfx = {
   cell() { cellFlip = !cellFlip; tone(cellFlip ? 520 : 660, 0.06, 'triangle', 0.05); },
@@ -778,6 +932,42 @@ const sfx = {
   fade() { swell(220, 0.5, 'sine', 0.05, 0, 2000); tone(600, 0.3, 'sine', 0.03, 200); },
   life() { tone(784, 0.12, 'triangle', 0.06); tone(1175, 0.2, 'triangle', 0.06, 0, 0.12); },
   start() { tone(262, 0.1, 'square', 0.04); tone(392, 0.16, 'square', 0.04, 0, 0.1); },
+  // impulso al tomar una baliza: siseo neumático, subida y dos latidos
+  boost() {
+    noise(0.38, 0.07, 'highpass', 1200, 6500, 0, 1);
+    tone(170, 0.3, 'sawtooth', 0.05, 560);
+    tone(72, 0.13, 'sine', 0.14, 50, 0.3);
+    tone(72, 0.13, 'sine', 0.14, 50, 0.52);
+  },
+  combo(n) { const f = 660 * Math.pow(2, Math.min(n, 8) / 6); tone(f, 0.12, 'triangle', 0.06); tone(f * 1.5, 0.18, 'triangle', 0.05, 0, 0.07); },
+  milestone() { [880, 1109, 1319, 1760, 2217].forEach((f, i) => tone(f, 0.12, 'triangle', 0.045, 0, i * 0.05)); },
+  // fanfarria de sector despejado: llamada, tres acordes y remate
+  fanfare() {
+    [[392, 0], [523, 0.12], [659, 0.24]].forEach(([f, d]) => horn(f, 0.14, 0.05, d));
+    horn(784, 0.34, 0.06, 0.36);
+    [349, 440, 523, 698].forEach(f => horn(f, 0.34, 0.035, 0.74));
+    [392, 494, 587, 784].forEach(f => horn(f, 0.34, 0.035, 1.1));
+    [523, 659, 784, 1047, 1319].forEach(f => horn(f, 1.3, 0.04, 1.46));
+    drum(0.36); drum(0.74); drum(1.1); drum(1.46, 0.16); drum(1.62, 0.1);
+    noise(1.2, 0.05, 'highpass', 5000, 9000, 1.46, 1);
+    [1047, 1319, 1568, 2093, 2637].forEach((f, i) => tone(f, 0.2, 'triangle', 0.035, 0, 1.9 + i * 0.08));
+  },
+  bossWarn() {
+    swell(49, 2.2, 'sawtooth', 0.11, 0, 320);
+    swell(51.9, 2.2, 'sawtooth', 0.09, 0, 320);
+    noise(1.4, 0.07, 'bandpass', 420, 140, 0.1, 3);
+    [0, 0.45, 0.9].forEach(d => { tone(196, 0.3, 'square', 0.05, 185, d); drum(d, 0.14); });
+  },
+  bossHit() { tone(220, 0.3, 'square', 0.07, 110); tone(1760, 0.12, 'triangle', 0.05, 880); noise(0.2, 0.07, 'bandpass', 2400, 600, 0, 2); },
+  bossDie() {
+    noise(1.8, 0.1, 'lowpass', 1600, 80, 0, 1);
+    tone(180, 1.4, 'sawtooth', 0.08, 30);
+    [[523, 0.9], [659, 1.02], [784, 1.14], [1047, 1.26]].forEach(([f, d]) => horn(f, 0.14, 0.05, d));
+    [523, 784, 1047, 1319, 1568].forEach(f => horn(f, 1.5, 0.04, 1.4));
+    drum(0.9); drum(1.14); drum(1.4, 0.16);
+  },
+  core() { [523, 784, 1047, 1568].forEach((f, i) => swell(f, 0.9, 'sine', 0.04, i * 0.1, 5000, 11)); noise(0.6, 0.03, 'highpass', 4000, 9000, 0, 1); },
+  ally() { horn(392, 0.18, 0.06, 0); horn(523, 0.18, 0.06, 0.18); horn(659, 0.6, 0.07, 0.36); horn(784, 0.6, 0.04, 0.36); drum(0, 0.12); drum(0.36, 0.14); },
 };
 
 /* ---------- Dibujo ---------- */
@@ -947,7 +1137,10 @@ function drawEmblem(c, x, y, s, alpha) {
   c.restore();
 }
 
-function drawTrooper(c, x, y, ang, step, scale) {
+const SOLDIER = { torso: '#b4c1c7', plate: '#e6edf0', mark: '#ff7a3d', helmet: '#eef3f5', shade: '#cdd8dd', visor: '#5fe6ff', arm: '#9fadb4', pack: '#5a6972' };
+const VETERAN = { torso: '#27365e', plate: '#3c5596', mark: '#ffcf4d', helmet: '#34498a', shade: '#263663', visor: '#ffb84d', arm: '#30437a', pack: '#18223c', heavy: true };
+function drawTrooper(c, x, y, ang, step, scale, pal) {
+  const P = pal || SOLDIER;
   c.save(); c.translate(x, y); c.rotate(ang); c.scale(scale, scale);
   const s = Math.sin(step);
   c.lineJoin = 'round'; c.lineCap = 'round';
@@ -955,36 +1148,38 @@ function drawTrooper(c, x, y, ang, step, scale) {
   // botas
   c.fillStyle = '#1c262d'; ell(c, 1.5 + s * 3.2, -4.6, 3.6, 2.5); ell(c, 1.5 - s * 3.2, 4.6, 3.6, 2.5);
   // mochila con dos depósitos y piloto
-  c.fillStyle = '#5a6972'; rr(c, -10, -5.6, 5.5, 11.2, 1.6); inked(c);
+  c.fillStyle = P.pack; rr(c, -10, -5.6, 5.5, 11.2, 1.6); inked(c);
   c.fillStyle = '#39464f'; rr(c, -9.4, -4.6, 3, 3.6, 1); c.fill(); rr(c, -9.4, 1, 3, 3.6, 1); c.fill();
   c.fillStyle = (performance.now() / 400 | 0) % 2 ? '#ff5a3d' : '#7a2a1e'; c.fillRect(-10.6, -0.7, 1.4, 1.4);
-  // fusil con mira y linterna
+  // fusil con mira y linterna (el Veterano lleva cañón doble)
   c.fillStyle = '#2b363d'; rr(c, 0.5, 4.4, 13, 3.4, 0.8); inked(c);
   c.fillStyle = '#12191d'; c.fillRect(13.5, 5.3, 3.2, 1.6);
+  if (P.heavy) { c.fillStyle = '#2b363d'; rr(c, 2, 2.6, 12.5, 2.2, 0.8); inked(c); c.fillStyle = '#12191d'; c.fillRect(14.5, 3, 3.4, 1.4); }
   c.fillStyle = '#4b5b64'; c.fillRect(3.5, 3.7, 4.6, 1.3);
   c.fillStyle = '#ffb84d'; c.fillRect(9, 5.5, 2.4, 1.2);
   // brazo que sujeta el cañón
   c.strokeStyle = '#0a151b'; c.lineWidth = 4.4;
   c.beginPath(); c.moveTo(0, -8); c.lineTo(6.4, -3.4); c.lineTo(8.4, 4.2); c.stroke();
-  c.strokeStyle = '#9fadb4'; c.lineWidth = 3.2; c.stroke();
+  c.strokeStyle = P.arm; c.lineWidth = 3.2; c.stroke();
   c.fillStyle = '#1c262d'; ell(c, 8.4, 4.6, 1.9, 1.9); ell(c, 3.6, 7.2, 1.9, 1.9);
   // torso
   c.strokeStyle = '#0a151b'; c.lineWidth = 0.7;
-  c.fillStyle = '#b4c1c7'; c.beginPath(); c.ellipse(-1.5, 0, 5.8, 9.6, 0, 0, 6.2832); inked(c);
+  c.fillStyle = P.torso; c.beginPath(); c.ellipse(-1.5, 0, 5.8, 9.6, 0, 0, 6.2832); inked(c);
   // hombreras con galones
-  c.fillStyle = '#e6edf0'; rr(c, -5.4, -11.4, 8.2, 5, 2.2); inked(c); rr(c, -5.4, 6.4, 8.2, 5, 2.2); inked(c);
-  c.fillStyle = '#ff7a3d';
+  c.fillStyle = P.plate; rr(c, -5.4, -11.4, 8.2, 5, 2.2); inked(c); rr(c, -5.4, 6.4, 8.2, 5, 2.2); inked(c);
+  c.fillStyle = P.mark;
   c.fillRect(-3.8, -10.4, 1.5, 3); c.fillRect(-1.4, -10.4, 1.5, 3);
   c.fillRect(-3.8, 7.4, 1.5, 3); c.fillRect(-1.4, 7.4, 1.5, 3);
-  c.fillStyle = '#5fe6ff'; c.fillRect(1.2, -9.6, 1, 1.4); c.fillRect(1.2, 8.2, 1, 1.4);
+  c.fillStyle = P.visor; c.fillRect(1.2, -9.6, 1, 1.4); c.fillRect(1.2, 8.2, 1, 1.4);
   // casco con cresta
-  c.fillStyle = '#eef3f5'; c.beginPath(); c.arc(0.8, 0, 6.2, 0, 6.2832); inked(c);
-  c.fillStyle = '#cdd8dd'; c.beginPath(); c.arc(0.8, 0, 6.2, 1.9, 4.38); c.fill();
-  c.fillStyle = '#ff7a3d'; rr(c, -5.2, -0.9, 6.6, 1.8, 0.9); c.fill();
+  c.fillStyle = P.helmet; c.beginPath(); c.arc(0.8, 0, 6.2, 0, 6.2832); inked(c);
+  c.fillStyle = P.shade; c.beginPath(); c.arc(0.8, 0, 6.2, 1.9, 4.38); c.fill();
+  c.fillStyle = P.mark; rr(c, -5.2, -0.9, 6.6, 1.8, 0.9); c.fill();
+  if (P.heavy) { c.beginPath(); c.moveTo(-5.4, -3.4); c.lineTo(-1.6, 0); c.lineTo(-5.4, 3.4); c.closePath(); c.fill(); }
   // visor
   c.fillStyle = '#0d2a36'; c.beginPath(); c.moveTo(2.6, -5.2); c.quadraticCurveTo(8.6, 0, 2.6, 5.2); c.quadraticCurveTo(4.6, 0, 2.6, -5.2); c.fill();
-  c.fillStyle = '#5fe6ff'; c.beginPath(); c.moveTo(3.4, -4.2); c.quadraticCurveTo(7.6, 0, 3.4, 4.2); c.quadraticCurveTo(5.4, 0, 3.4, -4.2); c.fill();
-  c.fillStyle = '#e9fbff'; ell(c, 5.2, -1.6, 0.6, 1.1);
+  c.fillStyle = P.visor; c.beginPath(); c.moveTo(3.4, -4.2); c.quadraticCurveTo(7.6, 0, 3.4, 4.2); c.quadraticCurveTo(5.4, 0, 3.4, -4.2); c.fill();
+  c.fillStyle = '#ffffff'; ell(c, 5.2, -1.6, 0.6, 1.1);
   // antena
   c.strokeStyle = '#39464f'; c.lineWidth = 0.8; c.beginPath(); c.moveTo(-2.6, -4.4); c.lineTo(-6.6, -9); c.stroke();
   c.fillStyle = '#ffb84d'; ell(c, -6.6, -9, 0.9, 0.9);
@@ -1111,6 +1306,84 @@ function drawBeacon(c, x, y, t) {
   c.beginPath(); c.moveTo(0, -2.6); c.lineTo(2.1, 0); c.lineTo(0, 2.6); c.lineTo(-2.1, 0); c.closePath(); c.fill();
   c.restore();
 }
+// la Matriarca: jefa del nido, grande, con corona de púas, guadañas y sacos luminosos
+function drawBoss(c, x, y, ang, phase, hurt, scale) {
+  c.save(); c.translate(x, y); c.rotate(ang); c.scale(scale, scale);
+  const ink = '#12060f', shell = hurt ? '#ffe3f1' : '#23401d', plate = hurt ? '#ffffff' : '#3b7329', glow = '#ff4fa3', bone = '#f6e9ff';
+  c.lineCap = 'round'; c.lineJoin = 'round';
+  // cuatro pares de patas
+  for (const i of [-1.5, -0.5, 0.5, 1.5]) {
+    const sw = Math.sin(phase + i * 1.7) * 3, hx = i * 4.6 - 2;
+    for (const side of [-1, 1]) {
+      const k = side * sw;
+      c.strokeStyle = ink; c.lineWidth = 3.2;
+      c.beginPath(); c.moveTo(hx, side * 4); c.lineTo(hx + 2 + k * 0.5, side * 10.5); c.lineTo(hx - 1.5 + k, side * 15); c.stroke();
+      c.strokeStyle = shell; c.lineWidth = 1.9; c.stroke();
+    }
+  }
+  c.strokeStyle = ink; c.lineWidth = 0.8;
+  // abdomen con sacos luminosos
+  c.fillStyle = shell; c.beginPath(); c.ellipse(-9, 0, 8.2, 7.4, 0, 0, 6.2832); inked(c);
+  c.fillStyle = plate; ell(c, -9.4, 0, 6, 5.4);
+  const pulse = 0.55 + Math.sin(phase * 0.6) * 0.35;
+  c.fillStyle = 'rgba(255,79,163,' + pulse + ')';
+  ell(c, -12.6, 0, 2, 2); ell(c, -8.6, -3.3, 1.8, 1.8); ell(c, -8.6, 3.3, 1.8, 1.8); ell(c, -5.2, 0, 1.5, 1.5);
+  // tórax acorazado
+  c.fillStyle = shell; c.beginPath(); c.ellipse(1, 0, 6.6, 6.8, 0, 0, 6.2832); inked(c);
+  c.fillStyle = plate; ell(c, 1.4, 0, 4.6, 4.8);
+  c.strokeStyle = glow; c.lineWidth = 0.9; c.beginPath(); c.moveTo(-3, 0); c.lineTo(5, 0); c.stroke();
+  // guadañas
+  const sl = Math.sin(phase * 0.9) * 1.6;
+  for (const side of [-1, 1]) {
+    c.strokeStyle = ink; c.lineWidth = 3.6;
+    c.beginPath(); c.moveTo(4.5, side * 5); c.quadraticCurveTo(13, side * (12 + sl), 19.5, side * (3.2 + sl * 0.5)); c.stroke();
+    c.strokeStyle = bone; c.lineWidth = 2; c.stroke();
+  }
+  // cabeza con corona de púas
+  c.strokeStyle = ink; c.lineWidth = 0.8;
+  c.fillStyle = bone;
+  for (const a of [-1.15, -0.6, 0, 0.6, 1.15]) {
+    const bx = 8.5 - Math.cos(a) * 2.5, by = Math.sin(a) * 4.2;
+    c.beginPath(); c.moveTo(bx, by - 1.1); c.lineTo(bx - 6 * Math.cos(a * 0.6), by + Math.sin(a) * 4.5); c.lineTo(bx, by + 1.1); c.closePath(); inked(c);
+  }
+  c.fillStyle = shell; c.beginPath(); c.ellipse(10, 0, 4.8, 4.5, 0, 0, 6.2832); inked(c);
+  c.fillStyle = plate; ell(c, 9.6, 0, 2.8, 2.8);
+  c.fillStyle = glow;
+  ell(c, 12.4, -2.2, 1.3, 1.3); ell(c, 12.4, 2.2, 1.3, 1.3); ell(c, 10.6, -3.5, 0.9, 0.9); ell(c, 10.6, 3.5, 0.9, 0.9); ell(c, 13.6, 0, 0.8, 0.8);
+  c.restore();
+}
+// marcas de carga, aviso de la Matriarca y núcleo en el centro
+function drawCore(c) {
+  const x = (NEST.x + .5) * T, y = (NEST.y + .5) * T;
+  if (cfg.core && !core.on && !ally && state !== 'title') {
+    for (let i = 0; i < 3; i++) {
+      const a = -Math.PI / 2 + (i - 1) * 0.55;
+      c.fillStyle = i < core.kills ? '#bfefff' : 'rgba(191,239,255,.2)';
+      c.beginPath(); c.arc(x + Math.cos(a) * T * 0.8, y + Math.sin(a) * T * 0.8, 3, 0, 6.2832); c.fill();
+    }
+  }
+  if (boss && boss.state === 'wait' && boss.timer < 3 && state === 'play') {
+    c.strokeStyle = 'rgba(255,79,163,' + (0.4 + Math.sin(time * 14) * 0.4) + ')'; c.lineWidth = 3;
+    c.beginPath(); c.arc(x, y, T * (0.9 + (3 - boss.timer) * 0.12), 0, 6.2832); c.stroke();
+  }
+  if (!core.on) return;
+  const p = (Math.sin(time * 8) + 1) / 2;
+  c.save(); c.translate(x, y);
+  c.globalCompositeOperation = 'lighter';
+  const g = c.createRadialGradient(0, 0, 1, 0, 0, 30);
+  g.addColorStop(0, 'rgba(255,255,255,.95)'); g.addColorStop(.35, 'rgba(95,230,255,.5)'); g.addColorStop(1, 'rgba(95,230,255,0)');
+  c.fillStyle = g; c.beginPath(); c.arc(0, 0, 30, 0, 6.2832); c.fill();
+  c.globalCompositeOperation = 'source-over';
+  c.fillStyle = '#eaffff'; c.beginPath(); c.arc(0, 0, 8 + p * 1.6, 0, 6.2832); c.fill();
+  c.fillStyle = '#5fe6ff'; c.beginPath(); c.arc(-2, -2, 3, 0, 6.2832); c.fill();
+  c.save(); c.rotate(time * 2.4);
+  c.strokeStyle = '#5fe6ff'; c.lineWidth = 1.8; c.setLineDash([6, 5]);
+  c.beginPath(); c.arc(0, 0, 14, 0, 6.2832); c.stroke(); c.setLineDash([]);
+  c.restore();
+  c.strokeStyle = '#ffffff'; c.lineWidth = 2.4;
+  c.beginPath(); c.arc(0, 0, 19, -Math.PI / 2, -Math.PI / 2 + 6.2832 * Math.max(0, core.t / 9)); c.stroke();
+  c.restore();
+}
 function banner(c, big, small, color) {
   c.fillStyle = 'rgba(7,18,25,.82)';
   c.fillRect(0, H / 2 - 44, W, 88);
@@ -1158,6 +1431,7 @@ function draw() {
   }
 
   drawNest(c, time, bugs.some(b => b.state === 'nest' && b.timer < 1 && !sentinels.length && state === 'play'));
+  drawCore(c);
 
   // ondas de aparición
   for (const r of rings) {
@@ -1175,6 +1449,27 @@ function draw() {
     const ang = Math.atan2(b.dy, b.dx);
     const jitter = scared ? Math.sin(time * 40 + b.phase) * 0.8 : 0;
     drawBug(c, (px(b) + .5) * T + jitter, (py(b) + .5) * T, ang, time * 14 + b.phase, scared, CS * Math.min(1, 0.3 + b.age * 2.5));
+  }
+
+  // la Matriarca, con sus puntos de vida encima
+  if (boss && boss.state === 'hunt') {
+    const bx = (px(boss) + .5) * T, by = (py(boss) + .5) * T;
+    const hurt = boss.inv > 0 && Math.floor(time * 16) % 2 === 0;
+    drawBoss(c, bx, by, Math.atan2(boss.dy, boss.dx), time * 12, hurt, CS * 1.25 * Math.min(1, 0.3 + boss.age * 2));
+    for (let i = 0; i < boss.maxHp; i++) {
+      c.fillStyle = i < boss.hp ? '#ff4fa3' : 'rgba(255,79,163,.25)';
+      c.fillRect(bx - boss.maxHp * 4 + i * 8, by - T * 0.95, 6, 4);
+    }
+  }
+
+  // el Veterano, con su tiempo en un anillo
+  if (ally) {
+    const ax = (px(ally) + .5) * T, ay = (py(ally) + .5) * T;
+    c.strokeStyle = 'rgba(255,207,77,.3)'; c.lineWidth = 2;
+    c.beginPath(); c.arc(ax, ay, T * 0.62, 0, 6.2832); c.stroke();
+    c.strokeStyle = '#ffcf4d'; c.lineWidth = 2.4;
+    c.beginPath(); c.arc(ax, ay, T * 0.62, -Math.PI / 2, -Math.PI / 2 + 6.2832 * Math.max(0, allyT / 9)); c.stroke();
+    drawTrooper(c, ax, ay, Math.atan2(ally.face.y, ally.face.x), time * 16, CS * 1.08 * Math.min(1, 0.3 + ally.age * 3), VETERAN);
   }
 
   // soldado
@@ -1220,7 +1515,7 @@ function draw() {
     c.fillStyle = '#ffb84d';
     c.font = "700 11px Tektur, 'Trebuchet MS', sans-serif";
     c.textAlign = 'left'; c.textBaseline = 'middle';
-    c.fillText('CENTINELAS', bx - 85, 18.5);
+    c.fillText(sentinels.length > 1 ? 'CENTINELAS' : 'CENTINELA', bx - 85, 18.5);
     c.fillStyle = 'rgba(255,184,77,.22)'; c.fillRect(bx, 14, bw, 8);
     c.fillStyle = frac < 0.25 && Math.floor(time * 8) % 2 ? '#fff7e0' : '#ffb84d';
     c.fillRect(bx, 14, bw * frac, 8);
@@ -1238,7 +1533,7 @@ function draw() {
     c.globalAlpha = 1;
   }
 
-  if (state === 'ready') banner(c, 'SECTOR ' + pad(level, 2), cfg.bugs + ' reptadores en el nido · prepárate', THEMES[(level - 1) % THEMES.length].edge);
+  if (state === 'ready') banner(c, 'SECTOR ' + pad(level, 2), cfg.bugs + ' reptadores' + (cfg.boss ? ' y la Matriarca' : ' en el nido') + ' · prepárate', THEMES[(level - 1) % THEMES.length].edge);
   else if (state === 'clear') banner(c, 'SECTOR DESPEJADO', '+' + 500 * level + ' puntos · siguiente sector', '#ffb84d');
 }
 
@@ -1283,7 +1578,7 @@ function showPanel() {
     const rows = [
       ['trooper', '<b>El soldado eres tú.</b> Recoge todas las celdas de energía del laberinto.'],
       ['bug', '<b>Los reptadores</b> salen del nido central y te persiguen. Si uno te toca, pierdes una vida.'],
-      ['sentinel', '<b>Cada baliza</b> llama a dos centinelas de plasma que cazan reptadores durante unos segundos.'],
+      ['sentinel', '<b>Cada baliza</b> llama a un centinela de plasma que caza reptadores unos segundos y te da un impulso de velocidad.'],
     ];
     for (const [k, html] of rows) { const li = document.createElement('li'); li.appendChild(iconCanvas(k)); const s = document.createElement('span'); s.innerHTML = html; li.appendChild(s); ul.appendChild(li); }
     const a = el('div', 'actions');
@@ -1298,7 +1593,7 @@ function showPanel() {
       b.onclick = () => { audio(); sfx.start(); newGame(); };
       a.appendChild(b); primary = b.onclick;
     }
-    el('p', '', '<span class="key-only">Muévete con las flechas o con W A S D.</span><span class="touch-only">Desliza el dedo sobre el laberinto o usa el mando de abajo.</span> Cada sector trae más reptadores, más rápidos, y los centinelas duran menos.');
+    el('p', '', '<span class="key-only">Muévete con las flechas o con W A S D.</span><span class="touch-only">Desliza el dedo sobre el laberinto o usa el mando de abajo.</span> Cada sector trae más reptadores y más rápidos. Cada tres sectores sale la Matriarca, que solo cae tras varios golpes. En algunos sectores, al cazar tres reptadores se forma un núcleo en el centro: recógelo y el Veterano viene a cubrirte.');
   } else if (state === 'paused') {
     el('p', 'tag', 'Sector ' + pad(level, 2));
     el('h2', '', 'Juego en pausa');
@@ -1402,7 +1697,7 @@ if (hot && hot.ready) hot.ready(start); else start((hot && hot.data) || {});
 
 // gancho mínimo para pruebas automáticas
 window.__nido = {
-  info: () => ({ state, level, score, lives, remaining, bugs: bugs.map(b => b.state), sentinels: sentinels.length, px: player && px(player), py: player && py(player) }),
+  info: () => ({ state, level, score, lives, remaining, bugs: bugs.map(b => b.state), sentinels: sentinels.length, boss: boss && { state: boss.state, hp: boss.hp }, ally: !!ally, core: core.on, coreKills: core.kills, px: player && px(player), py: player && py(player) }),
 };
 })();
 </script>
