@@ -296,12 +296,26 @@ body:is([data-state="title"], [data-state="scores"], [data-state="over"], [data-
 /* ---------- Teléfono y tableta ---------- */
 html, body { overscroll-behavior: none; }
 body { height: 100dvh; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
-.tools .touch-btn { display: none; }
+.tools .touch-btn, .stick { display: none; }
 @media (pointer: coarse) {
   .tools .touch-btn:not([hidden]) { display: inline-block; }
   .tools button { min-height: 40px; }
-  body:is([data-state="title"], [data-state="scores"], [data-state="over"], [data-state="paused"], [data-state="chapter"]) footer, body.sin-mando footer { display: none; }
+  body:is([data-state="title"], [data-state="scores"], [data-state="over"], [data-state="paused"], [data-state="chapter"]) footer, body[data-mando="no"] footer { display: none; }
   footer { padding: 6px 8px 8px; touch-action: none; }
+  body[data-mando="palanca"] .dpad { display: none; }
+  body[data-mando="palanca"] footer { height: clamp(140px, 25dvh, 230px); align-items: center; }
+  body[data-mando="palanca"] .stick { display: block; }
+  .stick {
+    position: relative; z-index: 5; flex: none; width: min(24dvh, 168px); min-width: 126px; aspect-ratio: 1; border-radius: 50%;
+    border: 2px solid var(--line); background: radial-gradient(circle, rgba(31, 67, 82, .25) 30%, rgba(14, 36, 48, .85));
+    pointer-events: none; opacity: .85;
+  }
+  .stick.on { border-color: var(--cyan); opacity: 1; }
+  .stick b { position: absolute; inset: 29%; border-radius: 50%; background: radial-gradient(circle at 38% 32%, #ffd796, var(--amber) 45%, #b8741a); box-shadow: 0 4px 12px rgba(0, 0, 0, .5); }
+  .stick i { position: absolute; inset: 7% calc(50% - 7px) auto; height: 9px; background: var(--dim); clip-path: polygon(50% 0, 100% 100%, 0 100%); }
+  .stick i:nth-child(2) { inset: auto calc(50% - 7px) 7%; rotate: 180deg; }
+  .stick i:nth-child(3) { inset: calc(50% - 4.5px) auto auto 6%; width: 14px; rotate: -90deg; }
+  .stick i:nth-child(4) { inset: calc(50% - 4.5px) 6% auto auto; width: 14px; rotate: 90deg; }
   /* cuatro zonas grandes: el pulgar puede pasar de una a otra sin levantarse */
   .dpad {
     width: 100%; max-width: 520px; height: clamp(128px, 24dvh, 220px);
@@ -342,6 +356,9 @@ body { height: 100dvh; padding: env(safe-area-inset-top) env(safe-area-inset-rig
   .wide .actions { padding: 8px 0 10px; }
   footer { flex: none; width: 27vw; align-items: center; padding: 8px; }
   .dpad { height: min(100%, 250px); }
+  body[data-mando="palanca"] footer { height: auto; }
+  .stick { width: min(22vw, 168px); }
+  body:is([data-state="ready"], [data-state="play"]) header { touch-action: none; overflow: visible; }
   body:is([data-state="title"], [data-state="scores"]) :is(.stat, #btnPause) { display: none; }
   body:is([data-state="ready"], [data-state="play"], [data-state="dying"], [data-state="clear"]) :is(h1, .tools button:not(#btnPause), .stat:nth-child(3)) { display: none; }
 }
@@ -359,7 +376,7 @@ body { height: 100dvh; padding: env(safe-area-inset-top) env(safe-area-inset-rig
       <button id="btnPause" type="button">Pausa</button>
       <button id="btnMusic" type="button" aria-pressed="true">Música sí</button>
       <button id="btnMute" type="button" aria-pressed="false">Sonido sí</button>
-      <button id="btnPad" class="touch-btn" type="button" aria-pressed="true">Mando sí</button>
+      <button id="btnPad" class="touch-btn" type="button">Palanca</button>
       <button id="btnFull" class="touch-btn" type="button" hidden>Ampliar</button>
     </div>
   </div>
@@ -381,6 +398,7 @@ body { height: 100dvh; padding: env(safe-area-inset-top) env(safe-area-inset-rig
     <span><kbd>M</kbd> sonido</span>
     <span><kbd>N</kbd> música</span>
   </p>
+  <div class="stick" id="stick" aria-hidden="true"><i></i><i></i><i></i><i></i><b id="knob"></b></div>
   <div class="dpad" id="dpad">
     <button class="up" type="button" data-d="0,-1" aria-label="Arriba">▲</button>
     <button class="left" type="button" data-d="-1,0" aria-label="Izquierda">◀</button>
@@ -551,7 +569,8 @@ let recharge = [];                        // balizas que se recargan en el duelo
 let shield = false, safeT = 0;            // escudo de Nyra y segundos sin daño tras gastarlo
 let lastDanger = 0;
 let totalCells = 0, halfSaid = false, fewSaid = false, nextMilestone = 1000, fireT = 0;
-let wanted = null;
+let wanted = null, wanted2 = null;        // rumbo pedido y, si la palanca va en diagonal, el segundo
+function steer(x, y, x2, y2) { wanted = { x, y }; wanted2 = x2 || y2 ? { x: x2, y: y2 } : null; }
 let particles = [], floats = [], rings = [], beams = [], splats = [];
 let distP = null, distA = null, distS = null;
 let resume = null;
@@ -714,7 +733,7 @@ function hatch(x, y, n) {
 function resetActors() {
   player = mkEnt(START.x, START.y, PLAYER_SPEED);
   player.face = { x: 0, y: -1 };
-  wanted = null;
+  wanted = wanted2 = null;
   bugs = [];
   for (let i = 0; i < cfg.bugs; i++) {
     const b = mkEnt(NEST.x, NEST.y, cfg.bugSpeed);
@@ -741,6 +760,7 @@ function turn() {
   for (const e of [player, boss, ally, dog, ...bugs, ...sentinels]) if (e) { swap(e); [e.dx, e.dy] = [e.dy, e.dx]; if (e.face) e.face = { x: e.face.y, y: e.face.x }; if (e.aim) e.aim = { x: e.aim.y, y: e.aim.x }; e.map = null; }
   recharge.forEach(swap); splats.forEach(swap);
   if (wanted) wanted = { x: wanted.y, y: wanted.x };
+  wanted2 = null;
   particles = []; floats = []; rings = []; beams = [];
   distP = distA = distS = null;
 }
@@ -774,7 +794,9 @@ function addScore(n) {
 
 /* ---------- Lógica de juego ---------- */
 function choosePlayer(e) {
-  if (wanted && open(e.x + wanted.x, e.y + wanted.y)) return wanted;
+  const ok = [wanted, wanted2].filter(w => w && open(e.x + w.x, e.y + w.y));
+  // en diagonal dobla en cuanto puede: así avanza en escalera hacia donde apunta la palanca
+  if (ok.length) return ok.find(w => ok.length > 1 && (e.dx || e.dy) && (w.x !== e.dx || w.y !== e.dy)) || ok[0];
   if ((e.dx || e.dy) && open(e.x + e.dx, e.y + e.dy)) return { x: e.dx, y: e.dy };
   return null;
 }
@@ -907,7 +929,7 @@ function killPlayer() {
 }
 function updatePlay(dt) {
   // soldado
-  if (wanted && player.t > 0 && wanted.x === -player.dx && wanted.y === -player.dy) flip(player);
+  if (player.t > 0 && [wanted, wanted2].some(w => w && w.x === -player.dx && w.y === -player.dy)) flip(player);
   boost = Math.max(0, boost - dt);
   safeT = Math.max(0, safeT - dt);
   player.speed = PLAYER_SPEED * (boost > 0 ? 1.3 : 1);
@@ -2517,7 +2539,7 @@ function showPanel() {
     primary = a.firstChild.onclick;
     a.append(button('Top 10', 'ghost', () => setState('scores')));
     const h = document.createElement('p');
-    h.innerHTML = '<span class="key-only">Muévete con las flechas o W A S D.</span><span class="touch-only">Desliza el dedo por el laberinto o arrastra el pulgar por el mando.</span> Recoge todas las celdas. Las balizas de las esquinas llaman a un centinela que caza por ti.';
+    h.innerHTML = '<span class="key-only">Muévete con las flechas o W A S D.</span><span class="touch-only">Apoya el dedo en la palanca y muévelo sin levantarlo, o deslízalo por el laberinto.</span> Recoge todas las celdas. Las balizas de las esquinas llaman a un centinela que caza por ti.';
     // quien ya superó un capítulo sabe jugar: en lugar de la ayuda ve dónde puede empezar
     if (reached < 2) a.appendChild(h); else chapters(a);
   } else if (state === 'scores') {
@@ -2567,6 +2589,7 @@ function setState(s) {
     if (NUBE.proyecto && pend.length) { sent = run; syncTop(); }
   }
   document.body.dataset.state = s;
+  if (fingers.length && s !== 'play' && s !== 'ready') { fingers = []; padMove(); }
   const show = s === 'title' || s === 'paused' || s === 'over' || s === 'chapter' || s === 'scores';
   overlay.hidden = !show;
   if (show) { showPanel(); const b = panel.querySelector('.btn'); if (b) b.focus({ preventScroll: true }); }
@@ -2608,7 +2631,7 @@ addEventListener('keydown', e => {
   }
   const k = KEYS[e.code];
   if (k && !overlay.hidden) return;       // en los menús las flechas mueven la selección
-  if (k) { e.preventDefault(); audio(); wanted = { x: k[0], y: k[1] }; return; }
+  if (k) { e.preventDefault(); audio(); steer(k[0], k[1]); return; }
   if (e.code === 'Space' || e.code === 'Enter') {
     if (e.target && e.target.tagName === 'BUTTON') return;
     e.preventDefault();
@@ -2620,34 +2643,61 @@ addEventListener('keydown', e => {
 $('btnPause').onclick = e => { e.currentTarget.blur(); togglePause(); };
 $('btnMusic').onclick = e => { e.currentTarget.blur(); audio(); toggleMusic(); };
 $('btnMute').onclick = e => { e.currentTarget.blur(); audio(); toggleMute(); };
-// el mando es una sola superficie: manda la zona que está bajo el dedo, aunque se deslice
-const dpad = $('dpad'), keysPad = [...dpad.querySelectorAll('button')];
-let padId = null;
-function padAt(e) {
+/* Mando táctil. Palanca: nace donde se apoya el dedo y, si se pasa del borde, la base lo sigue,
+   para que cambiar de rumbo sea inmediato. Flechas: manda la zona que está bajo el dedo.
+   Con varios dedos manda el último que tocó; al soltarlo, vuelve a mandar el que siga apoyado. */
+const dpad = $('dpad'), stick = $('stick'), knob = $('knob'), padBox = dpad.parentElement, keysPad = [...dpad.querySelectorAll('button')];
+const MODES = { palanca: 'Palanca', flechas: 'Flechas', no: 'Sin mando' };
+let mode = 'palanca', fingers = [], home = null;
+try { const m = localStorage.getItem('nido-estelar-mando'); if (MODES[m]) mode = m; } catch (e) {}
+function showPad() { document.body.dataset.mando = mode; $('btnPad').textContent = MODES[mode]; $('btnPad').setAttribute('aria-label', 'Tipo de mando: ' + MODES[mode]); }
+showPad();
+$('btnPad').onclick = e => {
+  e.currentTarget.blur();
+  const all = Object.keys(MODES); mode = all[(all.indexOf(mode) + 1) % all.length];
+  try { localStorage.setItem('nido-estelar-mando', mode); } catch (x) {}
+  showPad();
+};
+function stickAt(f) {
+  const R = home.r * 0.62;
+  let dx = f.x - f.cx, dy = f.y - f.cy, d = Math.hypot(dx, dy);
+  if (d > R) { f.cx += dx * (1 - R / d); f.cy += dy * (1 - R / d); dx *= R / d; dy *= R / d; d = R; }
+  stick.style.transform = 'translate(' + (f.cx - home.x) + 'px,' + (f.cy - home.y) + 'px)';
+  knob.style.transform = 'translate(' + dx + 'px,' + dy + 'px)';
+  if (d < 9) return;                         // zona muerta: el temblor del pulgar no cuenta
+  const ax = Math.abs(dx), ay = Math.abs(dy), sx = Math.sign(dx), sy = Math.sign(dy), diag = Math.min(ax, ay) > Math.max(ax, ay) * 0.5;
+  if (ax > ay) steer(sx, 0, 0, diag ? sy : 0); else steer(0, sy, diag ? sx : 0, 0);
+}
+function keysAt(f) {
   const hit = keysPad.map(b => {
-    const q = b.getBoundingClientRect(), dx = Math.max(q.left - e.clientX, 0, e.clientX - q.right), dy = Math.max(q.top - e.clientY, 0, e.clientY - q.bottom);
-    return [Math.hypot(dx, dy), b];
+    const q = b.getBoundingClientRect();
+    return [Math.hypot(Math.max(q.left - f.x, 0, f.x - q.right), Math.max(q.top - f.y, 0, f.y - q.bottom)), b];
   }).sort((a, b) => a[0] - b[0])[0][1];
   if (hit.classList.contains('on')) return;
   keysPad.forEach(b => b.classList.toggle('on', b === hit));
-  const [x, y] = hit.dataset.d.split(',').map(Number);
-  wanted = { x, y };
+  steer(...hit.dataset.d.split(',').map(Number));
 }
-const pad0 = $('dpad').parentElement;
-pad0.addEventListener('pointerdown', e => { if (getComputedStyle(dpad).display === 'none') return; e.preventDefault(); audio(); padId = e.pointerId; keysPad.forEach(b => b.classList.remove('on')); padAt(e); });
-addEventListener('pointermove', e => { if (e.pointerId === padId) padAt(e); });
-const padUp = e => { if (e.pointerId === padId) { padId = null; keysPad.forEach(b => b.classList.remove('on')); } };
+function padMove() {
+  const f = fingers[fingers.length - 1];
+  if (f) { if (mode === 'palanca') stickAt(f); else keysAt(f); return; }
+  stick.classList.remove('on'); stick.style.transform = knob.style.transform = '';
+  keysPad.forEach(b => b.classList.remove('on'));
+  wanted2 = null;
+}
+function padDown(e) {
+  if (e.target.closest('.tools') || mode === 'no' || getComputedStyle(padBox).display === 'none' || (mode === 'flechas' && !padBox.contains(e.target)) || !touch) return;
+  e.preventDefault(); audio();
+  if (!fingers.length) { const r = stick.getBoundingClientRect(); home = { x: r.x + r.width / 2, y: r.y + r.height / 2, r: r.width / 2 }; }
+  fingers.push({ id: e.pointerId, x: e.clientX, y: e.clientY, cx: e.clientX, cy: e.clientY });
+  stick.classList.add('on');
+  padMove();
+}
+padBox.addEventListener('pointerdown', padDown);
+document.querySelector('header').addEventListener('pointerdown', padDown);   // con el teléfono acostado, la columna izquierda también es palanca
+addEventListener('pointermove', e => { const f = fingers.find(f => f.id === e.pointerId); if (f) { f.x = e.clientX; f.y = e.clientY; if (f === fingers[fingers.length - 1]) padMove(); } });
+const padUp = e => { const n = fingers.length; fingers = fingers.filter(f => f.id !== e.pointerId); if (fingers.length !== n) padMove(); };
 addEventListener('pointerup', padUp); addEventListener('pointercancel', padUp);
-for (const b of keysPad) b.onclick = () => { const [x, y] = b.dataset.d.split(',').map(Number); wanted = { x, y }; };   // lectores de pantalla y teclado
-// ajustes solo táctiles: ocultar el mando y pantalla completa
-let padOn = true;
-try { padOn = localStorage.getItem('nido-estelar-mando') !== 'no'; } catch (e) {}
-function showPad() {
-  document.body.classList.toggle('sin-mando', !padOn);
-  $('btnPad').textContent = padOn ? 'Mando sí' : 'Mando no'; $('btnPad').setAttribute('aria-pressed', String(padOn));
-}
-showPad();
-$('btnPad').onclick = e => { e.currentTarget.blur(); padOn = !padOn; try { localStorage.setItem('nido-estelar-mando', padOn ? 'si' : 'no'); } catch (x) {} showPad(); };
+for (const b of keysPad) b.onclick = () => steer(...b.dataset.d.split(',').map(Number));   // lectores de pantalla y teclado
 $('btnFull').hidden = !document.fullscreenEnabled;
 $('btnFull').onclick = e => { e.currentTarget.blur(); const p = document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen({ navigationUI: 'hide' }); if (p && p.catch) p.catch(() => {}); };
 document.addEventListener('fullscreenchange', () => { $('btnFull').textContent = document.fullscreenElement ? 'Reducir' : 'Ampliar'; });
@@ -2657,7 +2707,7 @@ stage.addEventListener('pointermove', e => {
   if (!swipe) return;
   const dx = e.clientX - swipe.x, dy = e.clientY - swipe.y;
   if (Math.max(Math.abs(dx), Math.abs(dy)) < 12) return;
-  wanted = Math.abs(dx) > Math.abs(dy) ? { x: Math.sign(dx), y: 0 } : { x: 0, y: Math.sign(dy) };
+  if (Math.abs(dx) > Math.abs(dy)) steer(Math.sign(dx), 0); else steer(0, Math.sign(dy));
   swipe = { x: e.clientX, y: e.clientY };
 });
 addEventListener('pointerup', () => { swipe = null; });
@@ -2698,7 +2748,7 @@ if (hot && hot.ready) hot.ready(start); else start((hot && hot.data) || {});
 
 // gancho mínimo para pruebas automáticas
 window.__nido = {
-  info: () => ({ cols: COLS, rows: ROWS, tile: T * K / Math.min(window.devicePixelRatio || 1, 2.5), wanted, hero, race, shield, state, level, score, lives, remaining, bugs: bugs.map(b => b.state), sentinels: sentinels.length, boss: boss && { state: boss.state, hp: boss.hp }, ally: !!ally, dog: !!dog, units: bugs.map(b => (b.mini ? "cría" : b.unit) + (b.elite ? "*" : "")), core: core.on, coreKills: core.kills, px: player && px(player), py: player && py(player) }),
+  info: () => ({ cols: COLS, rows: ROWS, tile: T * K / Math.min(window.devicePixelRatio || 1, 2.5), wanted, wanted2, hero, race, shield, state, level, score, lives, remaining, bugs: bugs.map(b => b.state), sentinels: sentinels.length, boss: boss && { state: boss.state, hp: boss.hp }, ally: !!ally, dog: !!dog, units: bugs.map(b => (b.mini ? "cría" : b.unit) + (b.elite ? "*" : "")), core: core.on, coreKills: core.kills, px: player && px(player), py: player && py(player) }),
 };
 })();
 </script>
