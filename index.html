@@ -507,7 +507,8 @@ function setNick(v) {
 
 /* Top 10 compartido (Firestore). Con el proyecto vacío, la lista es solo de este navegador.
    Cada partida se envía una vez, al terminar; si no hay conexión, se reintenta al volver a abrir. */
-const NUBE = { proyecto: '', base: 'https://firestore.googleapis.com/v1' };
+const NUBE = { proyecto: 'pacman-starcrafiano', base: 'https://firestore.googleapis.com/v1' };
+if (window.claude || /claude/.test(location.hostname)) NUBE.proyecto = '';   // esa copia no puede conectarse a internet
 const PEND_KEY = 'nido-estelar-pendientes';
 const FEO = /puta|puto|mierda|verga|pendej|marica|maric[oó]n|cabron|cabrón|culo|pene|nazi|hitler|fuck|shit|nigg|bitch/i;
 let world = { rows: [], ok: false }, sent = '', pend = [];
