@@ -293,12 +293,42 @@ kbd {
 .new canvas { flex: none; width: 96px; height: 84px; border-radius: 6px; background: var(--void); }
 .new p { font-size: 14px; }
 body:is([data-state="title"], [data-state="scores"], [data-state="over"], [data-state="paused"], [data-state="chapter"]) .dpad { display: none; }
+/* ajustes del inicio */
+.ajustes { display: flex; flex-wrap: wrap; gap: 10px 28px; flex: none; }
+.ajustes fieldset { border: 0; margin: 0; padding: 0; min-width: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+.ajustes legend { padding: 0; margin-bottom: 6px; font-family: var(--display); font-weight: 500; font-size: 12px; letter-spacing: .14em; text-transform: uppercase; color: var(--amber); }
+.ajustes label { position: relative; display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 40px; padding: 6px 12px; border: 2px solid var(--line); border-radius: 6px; background: var(--void); color: var(--dim); font-size: 13px; cursor: pointer; }
+.ajustes label:has(:checked) { border-color: var(--cyan); color: var(--ink); background: color-mix(in srgb, var(--cyan) 14%, var(--void)); }
+.ajustes label:has(:disabled) { opacity: .45; }
+.ajustes label:has(:focus-visible) { outline: 2px solid var(--amber); outline-offset: 2px; }
+.seg input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.sws input { margin: 0; width: 17px; height: 17px; accent-color: var(--cyan); }
+.ico { flex: none; width: 20px; height: 20px; }
+.ico.palanca { border: 2px solid currentColor; border-radius: 50%; background: radial-gradient(circle, var(--amber) 0 4.5px, transparent 5.5px); }
+.ico.flechas { background: currentColor; clip-path: polygon(50% 0, 72% 24%, 60% 24%, 60% 40%, 76% 40%, 76% 28%, 100% 50%, 76% 72%, 76% 60%, 60% 60%, 60% 76%, 72% 76%, 50% 100%, 28% 76%, 40% 76%, 40% 60%, 24% 60%, 24% 72%, 0 50%, 24% 28%, 24% 40%, 40% 40%, 40% 24%, 28% 24%); }
+.ico.no { background: currentColor; clip-path: polygon(0 42%, 66% 42%, 66% 18%, 100% 50%, 66% 82%, 66% 58%, 0 58%); }
+.plegado summary { cursor: pointer; min-height: 40px; display: flex; align-items: center; color: var(--dim); font-size: 14px; }
+.plegado summary::before { content: '+'; width: 1.2em; color: var(--amber); font-weight: 600; }
+.plegado[open] summary::before { content: '−'; }
+.plegado summary:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
+
+/* el inicio: héroes y ajustes a la izquierda, razas a la derecha */
+.choose .raza { grid-column: 2; grid-row: 1 / 3; }
+.choose .ajustes { align-self: end; }
+.wide .cards canvas { object-fit: cover; object-position: 50% 25%; }
+@media (min-width: 721px) and (max-height: 700px) {
+  .choose { gap: 10px 20px; }
+  .heroe .cards canvas { max-height: 27dvh; }
+  .raza .cards canvas { max-height: 13dvh; object-position: 50% 50%; }
+  .panel .note { min-height: 0; font-size: 12px; }
+}
+
 /* ---------- Teléfono y tableta ---------- */
 html, body { overscroll-behavior: none; }
 body { height: 100dvh; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
-.tools .touch-btn, .stick { display: none; }
+.stick { display: none; }
+body:is([data-state="title"], [data-state="scores"], [data-state="over"], [data-state="chapter"]) .tools { display: none; }
 @media (pointer: coarse) {
-  .tools .touch-btn:not([hidden]) { display: inline-block; }
   .tools button { min-height: 40px; }
   body:is([data-state="title"], [data-state="scores"], [data-state="over"], [data-state="paused"], [data-state="chapter"]) footer, body[data-mando="no"] footer { display: none; }
   footer { padding: 6px 8px 8px; touch-action: none; }
@@ -335,6 +365,13 @@ body { height: 100dvh; padding: env(safe-area-inset-top) env(safe-area-inset-rig
   .board { border-radius: 0; }
   .overlay { padding: 8px 10px; }
   .tools { gap: 6px; }
+  .panel.wide { gap: 10px; }
+  .ajustes { gap: 8px; }
+  .ajustes fieldset { width: 100%; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+  .ajustes label { padding: 4px 6px; font-size: 12px; line-height: 1.15; gap: 6px; }
+  .wide .note { min-height: 0; font-size: 12px; }
+  .choose .raza { grid-column: auto; grid-row: auto; }
+  .heroe .cards canvas { max-height: 16dvh; }
   .tools button { padding: 6px 9px; letter-spacing: .04em; }
   .stats { gap: 6px 16px; }
   /* en los menús, solo el nombre y los ajustes; al jugar, solo lo que hace falta mirar */
@@ -342,7 +379,39 @@ body { height: 100dvh; padding: env(safe-area-inset-top) env(safe-area-inset-rig
   body:is([data-state="ready"], [data-state="play"], [data-state="dying"], [data-state="clear"]) :is(h1, .tools button:not(#btnPause), .stat:nth-child(3)) { display: none; }
   body:is([data-state="ready"], [data-state="play"], [data-state="dying"], [data-state="clear"]) .stats { width: 100%; flex-wrap: nowrap; justify-content: space-between; align-items: center; }
 }
+/* pantallas bajas: se quita lo que no hace falta para elegir */
+@media (pointer: coarse) and (orientation: portrait) and (max-width: 720px) and (max-height: 740px) {
+  .wide .head h2, .wide .actions > p, .heroe .card small { display: none; }
+  .panel.wide, .choose { gap: 8px; }
+  .panel.wide { padding-top: 10px; }
+  .pick { gap: 5px; }
+  .pick legend, .ajustes legend { margin-bottom: 4px; }
+  .wide .actions { padding: 8px 0 10px; }
+  .wide .actions .btn:not(.small) { padding: 10px 20px; }
+}
+@media (pointer: coarse) and (orientation: portrait) and (max-width: 720px) and (max-height: 630px) {
+  .heroe .cards canvas { max-height: 10.5dvh; }
+  .sws legend { display: none; }
+}
 @media (pointer: coarse) and (orientation: landscape) and (max-height: 520px) {
+  body:is([data-state="title"], [data-state="scores"]) header { display: none; }
+  .wide .actions > p, .heroe .card small { display: none; }
+  .panel.wide { width: 100%; padding: 8px 14px 0; gap: 6px; }
+  .wide .nick input { min-height: 34px; padding: 3px 10px; }
+  .choose { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 6px 18px; }
+  .choose .raza { grid-row: 1; }
+  .raza .cards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .heroe .cards canvas, .raza .cards canvas { height: calc(24dvh - max(0px, 360px - 100dvh) * .8); max-height: none; }
+  .pick { gap: 4px; }
+  .pick legend, .ajustes legend { margin-bottom: 3px; font-size: 11px; }
+  .card .name { padding: 4px 8px; }
+  .card .name b { font-size: 13px; }
+  .raza .card .name b { font-size: 11px; }
+  .choose .ajustes { grid-column: 1 / 3; }
+  .ajustes { flex-wrap: nowrap; gap: 14px; }
+  .ajustes fieldset { flex-wrap: nowrap; gap: 6px; }
+  .ajustes label { min-height: 36px; padding: 3px 8px; font-size: 12px; gap: 6px; line-height: 1.1; }
+  .wide .actions .btn { padding: 8px 18px; }
   body { flex-direction: row; }
   header { flex-direction: column; flex-wrap: nowrap; justify-content: flex-start; align-items: flex-start; width: 128px; flex: none; padding: 8px; gap: 10px; border-bottom: 0; border-right: 1px solid var(--line); overflow: auto; }
   h1 { font-size: 13px; letter-spacing: .04em; flex-wrap: wrap; gap: 2px 5px; }
@@ -374,10 +443,6 @@ body { height: 100dvh; padding: env(safe-area-inset-top) env(safe-area-inset-rig
     <div class="stat"><small>Vidas</small><div class="lives" id="hudLives" aria-label="3 vidas"></div></div>
     <div class="tools">
       <button id="btnPause" type="button">Pausa</button>
-      <button id="btnMusic" type="button" aria-pressed="true">Música sí</button>
-      <button id="btnMute" type="button" aria-pressed="false">Sonido sí</button>
-      <button id="btnPad" class="touch-btn" type="button">Palanca</button>
-      <button id="btnFull" class="touch-btn" type="button" hidden>Ampliar</button>
     </div>
   </div>
 </header>
@@ -1181,7 +1246,7 @@ function burst(x, y, color, n, speed) {
    y un limitador al final para que nada sature cuando suenan varios a la vez. */
 let ac = null, bus = null, muted = false, musicOn = true, noiseBuf = null, pan = 0;
 let radioText = '', radioT = 0;
-try { musicOn = localStorage.getItem('nido-estelar-musica') !== 'no'; } catch (e) {}
+try { musicOn = localStorage.getItem('nido-estelar-musica') !== 'no'; muted = localStorage.getItem('nido-estelar-sonido') === 'no'; } catch (e) {}
 function wire(c) {
   const b = { master: c.createGain(), sfx: c.createGain(), mus: c.createGain(), duck: c.createGain(), voz: c.createGain(), rev: c.createConvolver() };
   const lim = c.createDynamicsCompressor();
@@ -2534,12 +2599,13 @@ function showPanel() {
       picker('raza', 'Quién te persigue', RACES, race, id => portraitCanvas(240, 110, (c, t) => portraitEnemy(c, id, t)), id => {
         race = id; saveChoice(); buildLevel(); audio(); sfx.pick(); at(COLS / 2, sfx.spawn);
       }));
+    d.append(settings()); syncSettings();
     const a = el('div', 'actions');
     if (resume) { a.append(button('Seguir en el sector ' + resume.level, '', go(resume)), button('Partida nueva', 'ghost', go())); } else a.append(button('Jugar', '', go()));
     primary = a.firstChild.onclick;
     a.append(button('Top 10', 'ghost', () => setState('scores')));
     const h = document.createElement('p');
-    h.innerHTML = '<span class="key-only">Muévete con las flechas o W A S D.</span><span class="touch-only">Apoya el dedo en la palanca y muévelo sin levantarlo, o deslízalo por el laberinto.</span> Recoge todas las celdas. Las balizas de las esquinas llaman a un centinela que caza por ti.';
+    h.innerHTML = '<span class="key-only">Muévete con las flechas o W A S D. </span>Recoge todas las celdas. Las balizas de las esquinas llaman a un centinela que caza por ti.';
     // quien ya superó un capítulo sabe jugar: en lugar de la ayuda ve dónde puede empezar
     if (reached < 2) a.appendChild(h); else chapters(a);
   } else if (state === 'scores') {
@@ -2569,6 +2635,7 @@ function showPanel() {
     el('h2', '', 'Juego en pausa');
     const a = el('div', 'actions'), b = button('Seguir jugando', '', () => togglePause());
     a.append(b, button('Cambiar de héroe', 'ghost', () => setState('title'))); primary = b.onclick;
+    const d = el('details', 'plegado', '<summary>Ajustes</summary>'); d.append(settings()); syncSettings();
   } else if (state === 'over') {
     host = el('div', 'col');
     el('p', 'tag', 'Fin de la partida');
@@ -2600,23 +2667,45 @@ function togglePause() {
   else if (state === 'play' || state === 'ready') { pausedFrom = state; pausedT = stateT; setState('paused'); }
 }
 let pausedT = 0;
-function toggleMute() {
-  muted = !muted;
-  const b = $('btnMute');
-  b.textContent = muted ? 'Sonido no' : 'Sonido sí';
-  b.setAttribute('aria-pressed', String(muted));
+function setSound(on) {
+  muted = !on;
+  try { localStorage.setItem('nido-estelar-sonido', on ? 'si' : 'no'); } catch (e) {}
   if (muted) hush();
   if (bus) bus.master.gain.setTargetAtTime(muted ? 0 : 0.85, ac.currentTime, 0.02);
 }
-function toggleMusic() {
-  setMusic(!musicOn);
-  showMusic();
+/* Ajustes: se eligen en el inicio; en la pausa están plegados por si hace falta corregir algo */
+function settings() {
+  const box = document.createElement('div'); box.className = 'ajustes';
+  if (touch) {
+    const f = document.createElement('fieldset'); f.className = 'seg'; f.innerHTML = '<legend>Cómo te mueves</legend>';
+    for (const m in MODES) {
+      const l = document.createElement('label'), r = document.createElement('input');
+      r.type = 'radio'; r.name = 'mando'; r.value = m; r.id = 'mando-' + m; r.checked = m === mode;
+      r.onchange = () => { setMode(m); audio(); sfx.pick(); };
+      const i = document.createElement('i'); i.className = 'ico ' + m; i.setAttribute('aria-hidden', 'true');
+      l.append(r, i, MODES[m]); f.append(l);
+    }
+    box.append(f);
+  }
+  const g = document.createElement('fieldset'); g.className = 'sws'; g.innerHTML = '<legend>' + (touch ? 'Sonido y pantalla' : 'Sonido') + '</legend>';
+  const sw = (id, text, on, fn) => {
+    const l = document.createElement('label'), c = document.createElement('input');
+    c.type = 'checkbox'; c.id = id; c.checked = on; c.onchange = () => fn(c.checked); l.append(c, text); g.append(l);
+  };
+  sw('ajSonido', 'Sonido', !muted, on => { setSound(on); audio(); sfx.pick(); syncSettings(); });
+  sw('ajMusica', 'Música', musicOn, on => { audio(); setMusic(on); });
+  if (touch && document.fullscreenEnabled) sw('ajPantalla', 'Pantalla completa', !!document.fullscreenElement, on => {
+    const p = on ? document.documentElement.requestFullscreen({ navigationUI: 'hide' }) : document.exitFullscreen();
+    if (p && p.catch) p.catch(syncSettings);
+  });
+  box.append(g);
+  return box;
 }
-function showMusic() {
-  $('btnMusic').textContent = musicOn ? 'Música sí' : 'Música no';
-  $('btnMusic').setAttribute('aria-pressed', String(musicOn));
+function syncSettings() {
+  const set = (id, on) => { if ($(id)) $(id).checked = on; };
+  set('ajSonido', !muted); set('ajMusica', musicOn); set('ajPantalla', !!document.fullscreenElement);
+  if ($('ajMusica')) $('ajMusica').disabled = muted;      // sin sonido tampoco hay música
 }
-showMusic();
 
 /* ---------- Entradas ---------- */
 const KEYS = {
@@ -2633,31 +2722,27 @@ addEventListener('keydown', e => {
   if (k && !overlay.hidden) return;       // en los menús las flechas mueven la selección
   if (k) { e.preventDefault(); audio(); steer(k[0], k[1]); return; }
   if (e.code === 'Space' || e.code === 'Enter') {
-    if (e.target && e.target.tagName === 'BUTTON') return;
+    if (e.target && (/^(BUTTON|SUMMARY)$/.test(e.target.tagName) || (e.code === 'Space' && e.target.tagName === 'INPUT'))) return;
     e.preventDefault();
     if (!overlay.hidden && primary) primary();
   } else if (e.code === 'KeyP' || e.code === 'Escape') { e.preventDefault(); togglePause(); }
-  else if (e.code === 'KeyM') toggleMute();
-  else if (e.code === 'KeyN') toggleMusic();
+  else if (e.code === 'KeyM') { setSound(muted); syncSettings(); }
+  else if (e.code === 'KeyN') { setMusic(!musicOn); syncSettings(); }
 });
 $('btnPause').onclick = e => { e.currentTarget.blur(); togglePause(); };
-$('btnMusic').onclick = e => { e.currentTarget.blur(); audio(); toggleMusic(); };
-$('btnMute').onclick = e => { e.currentTarget.blur(); audio(); toggleMute(); };
 /* Mando táctil. Palanca: nace donde se apoya el dedo y, si se pasa del borde, la base lo sigue,
    para que cambiar de rumbo sea inmediato. Flechas: manda la zona que está bajo el dedo.
    Con varios dedos manda el último que tocó; al soltarlo, vuelve a mandar el que siga apoyado. */
 const dpad = $('dpad'), stick = $('stick'), knob = $('knob'), padBox = dpad.parentElement, keysPad = [...dpad.querySelectorAll('button')];
-const MODES = { palanca: 'Palanca', flechas: 'Flechas', no: 'Sin mando' };
+const MODES = { palanca: 'Palanca', flechas: 'Flechas', no: 'Deslizar' };
 let mode = 'palanca', fingers = [], home = null;
 try { const m = localStorage.getItem('nido-estelar-mando'); if (MODES[m]) mode = m; } catch (e) {}
-function showPad() { document.body.dataset.mando = mode; $('btnPad').textContent = MODES[mode]; $('btnPad').setAttribute('aria-label', 'Tipo de mando: ' + MODES[mode]); }
-showPad();
-$('btnPad').onclick = e => {
-  e.currentTarget.blur();
-  const all = Object.keys(MODES); mode = all[(all.indexOf(mode) + 1) % all.length];
-  try { localStorage.setItem('nido-estelar-mando', mode); } catch (x) {}
-  showPad();
-};
+document.body.dataset.mando = mode;
+function setMode(m) {
+  mode = m; document.body.dataset.mando = m;
+  try { localStorage.setItem('nido-estelar-mando', m); } catch (e) {}
+}
+document.addEventListener('fullscreenchange', syncSettings);
 function stickAt(f) {
   const R = home.r * 0.62;
   let dx = f.x - f.cx, dy = f.y - f.cy, d = Math.hypot(dx, dy);
@@ -2698,9 +2783,6 @@ addEventListener('pointermove', e => { const f = fingers.find(f => f.id === e.po
 const padUp = e => { const n = fingers.length; fingers = fingers.filter(f => f.id !== e.pointerId); if (fingers.length !== n) padMove(); };
 addEventListener('pointerup', padUp); addEventListener('pointercancel', padUp);
 for (const b of keysPad) b.onclick = () => steer(...b.dataset.d.split(',').map(Number));   // lectores de pantalla y teclado
-$('btnFull').hidden = !document.fullscreenEnabled;
-$('btnFull').onclick = e => { e.currentTarget.blur(); const p = document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen({ navigationUI: 'hide' }); if (p && p.catch) p.catch(() => {}); };
-document.addEventListener('fullscreenchange', () => { $('btnFull').textContent = document.fullscreenElement ? 'Reducir' : 'Ampliar'; });
 let swipe = null;
 stage.addEventListener('pointerdown', e => { if (e.target.closest('button, .panel')) return; audio(); swipe = { x: e.clientX, y: e.clientY }; });
 stage.addEventListener('pointermove', e => {
