@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Nido Estelar</title>
-<meta name="claude:search" content="Nido Estelar es un videojuego original de laberinto para el navegador. Eliges un héroe (un soldado espacial, un lancero del alba o una reina polilla) y la raza que te persigue: reptadores, autómatas o medusas del vacío. Recoges celdas de energía y activas balizas que llaman a un centinela que caza por ti; cada 10 sectores hay un duelo final y se suman unidades y aliados nuevos. Tiene música adaptativa, voces en español, dificultad creciente y controles de teclado y táctiles. Arcade de laberinto, maze chase.">
+<meta name="claude:search" content="Nido Estelar es un videojuego original de laberinto para el navegador. Eliges un héroe (un soldado espacial, un lancero del alba o una reina polilla) y la raza que te persigue: reptadores, autómatas o medusas del vacío. Recoges celdas de energía y activas balizas que llaman a un centinela que caza por ti; cada 10 sectores hay un duelo final y se suman unidades y aliados nuevos. Guarda un top 10 con tu nick. Tiene música adaptativa, voces en español, dificultad creciente y controles de teclado y táctiles. Arcade de laberinto, maze chase.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=Tektur:wght@500;700;900&display=swap" rel="stylesheet">
@@ -261,12 +261,34 @@ kbd {
 .chapters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; flex: 0 1 auto; max-height: 98px; overflow-y: auto; padding: 2px; }
 .chapters span { font-size: 13px; color: var(--dim); margin-right: 4px; }
 .panel > .chapters { flex: none; }
+.head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 20px; }
+.nick { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--dim); }
+.nick input { width: 11.5em; min-height: 40px; padding: 6px 10px; border: 2px solid var(--line); border-radius: 6px; background: var(--void); color: var(--ink); font: 600 16px 'IBM Plex Mono', monospace; }
+.nick input::placeholder { color: var(--dim); opacity: .8; }
+.nick input:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
+.top { flex: none; width: 100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
+.top th { text-align: left; font-weight: 500; font-size: 12px; color: var(--dim); padding: 4px 8px; }
+.top td { padding: 5px 8px; border-top: 1px solid var(--line); }
+.top td:nth-child(2) { font-weight: 600; overflow-wrap: anywhere; }
+.top :is(th, td):nth-child(n+3) { text-align: right; }
+.top .me td { color: var(--amber); background: color-mix(in srgb, var(--amber) 12%, transparent); }
+.panel .place { color: var(--ink); }
+.col { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.panel.fin { width: min(880px, 100%); display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: 14px 28px; }
+.wide .actions { position: sticky; bottom: 0; background: var(--hull); }
+@media (max-width: 720px) {
+  .panel.fin { grid-template-columns: minmax(0, 1fr); padding: 16px 14px; }
+  .fin .col { gap: 10px; }
+  .fin .scoreline { gap: 18px; }
+  .fin .actions .btn { padding: 12px; font-size: 13px; letter-spacing: .06em; }
+  .top td { padding: 4px 8px; }
+}
 .btn.small { padding: 8px 12px; min-height: 40px; font-size: 13px; }
 .news { display: grid; gap: 10px; }
 .new { display: flex; align-items: center; gap: 14px; }
 .new canvas { flex: none; width: 96px; height: 84px; border-radius: 6px; background: var(--void); }
 .new p { font-size: 14px; }
-body[data-state="title"] .dpad { display: none; }
+body:is([data-state="title"], [data-state="scores"], [data-state="over"], [data-state="paused"], [data-state="chapter"]) .dpad { display: none; }
 </style>
 </head>
 <body>
@@ -469,6 +491,25 @@ let wanted = null;
 let particles = [], floats = [], rings = [], beams = [], splats = [];
 let distP = null, distA = null, distS = null;
 let resume = null;
+// top 10 de este navegador: cada partida ocupa un solo puesto, que se actualiza si mejora
+const TOP_KEY = 'nido-estelar-top', NICK_KEY = 'nido-estelar-nick', TOP_N = 10;
+let nick = '', top10 = [], run = null;
+const cleanNick = v => String(v || '').replace(/\s+/g, ' ').trim().slice(0, 12);
+try { nick = cleanNick(localStorage.getItem(NICK_KEY)); } catch (e) {}
+try {
+  const saved = JSON.parse(localStorage.getItem(TOP_KEY) || '[]');
+  if (Array.isArray(saved)) top10 = saved.filter(r => r && Number.isFinite(r.p) && r.p > 0).map(r => ({ id: String(r.id), n: cleanNick(r.n) || 'Jugador', p: Math.floor(r.p), s: Number.isFinite(r.s) ? Math.floor(r.s) : 0 })).sort((a, b) => b.p - a.p).slice(0, TOP_N);
+} catch (e) {}
+function setNick(v) {
+  nick = cleanNick(v);
+  try { localStorage.setItem(NICK_KEY, nick); } catch (e) {}
+}
+function record() {
+  if (!run || score <= 0) return;
+  const id = run;
+  top10 = top10.filter(r => r.id !== id).concat({ id, n: nick || 'Jugador', p: score, s: level }).sort((a, b) => b.p - a.p).slice(0, TOP_N);
+  try { localStorage.setItem(TOP_KEY, JSON.stringify(top10)); } catch (e) {}
+}
 // capítulo más alto alcanzado: desde el menú se puede empezar en cualquiera de ellos
 const CHAPTER_KEY = 'nido-estelar-capitulo';
 let reached = 1;
@@ -480,6 +521,7 @@ function unlock(L) {
 }
 
 try { best = parseInt(localStorage.getItem(BEST_KEY), 10) || 0; } catch (e) { best = 0; }
+if (!top10.length && best > 0) top10 = [{ id: 'previo', n: 'Anterior', p: best, s: 0 }];   // récord de antes de que hubiera lista
 
 const open = (x, y) => y >= 0 && y < ROWS && x >= 0 && x < COLS && grid[y][x] === 0;
 const mkEnt = (x, y, speed) => ({ x, y, dx: 0, dy: 0, t: 0, speed, age: 0 });
@@ -588,6 +630,7 @@ function resetActors() {
 function newGame(from) {
   level = (from && from.level) || 1;
   unlock(level);
+  run = (from && from.run) || Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
   score = (from && from.score) || 0;
   lives = (from && from.lives) || 3;
   nextLife = (Math.floor(score / 10000) + 1) * 10000;
@@ -1192,7 +1235,7 @@ function music() {
   if (mNext < now) mNext = now + 0.03;
   while (mNext < now + 0.16) {
     if (mStep % 4 === 0) {
-      mood = state === 'title' || state === 'over' || state === 'chapter' ? 0
+      mood = state === 'title' || state === 'over' || state === 'chapter' || state === 'scores' ? 0
         : boss && boss.state === 'hunt' ? 4
         : sentinels.length || ally || dog ? 3
         : remaining <= 20 || (distP && bugs.some(b => b.state === 'hunt' && distP[idx(...tileOf(b))] <= 5)) ? 2 : 1;
@@ -2290,11 +2333,22 @@ function saveChoice() { try { localStorage.setItem(CHOICE_KEY, JSON.stringify({ 
 function showPanel() {
   panel.innerHTML = ''; anim = [];
   panel.classList.toggle('wide', state === 'title');
-  const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html) e.innerHTML = html; panel.appendChild(e); return e; };
+  panel.classList.toggle('fin', state === 'over');
+  let host = panel;
+  const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html) e.innerHTML = html; host.appendChild(e); return e; };
   const go = from => () => { audio(); sfx.start(); newGame(from); };
+  const ranking = () => {
+    if (!top10.length) { el('p', '', 'Todavía no hay puntajes. Juega una partida y tu nick saldrá aquí.'); return; }
+    const t = el('table', 'top', '<thead><tr><th scope="col">Puesto</th><th scope="col">Nick</th><th scope="col">Sector</th><th scope="col">Puntos</th></tr></thead><tbody></tbody>');
+    top10.forEach((r, i) => {
+      const tr = t.tBodies[0].insertRow();
+      if (r.id === run) tr.className = 'me';
+      for (const v of [i + 1, r.n, r.s || '–', String(r.p).replace(/\B(?=(\d{3})+$)/g, '.')]) tr.insertCell().textContent = v;
+    });
+  };
   const chapters = box => {
     if (reached < 2) return;
-    const d = el('div', 'chapters', '<span id="capLabel">Empezar desde un capítulo</span>');
+    const d = el('div', 'chapters', '<span id="capLabel">Empezar en</span>');
     if (box) box.append(d);
     d.setAttribute('role', 'group'); d.setAttribute('aria-labelledby', 'capLabel');
     for (let ch = 2; ch <= reached; ch++) {
@@ -2303,7 +2357,9 @@ function showPanel() {
     }
   };
   if (state === 'title') {
-    el('h2', '', 'Elige quién entra al nido');
+    const head = el('div', 'head', '<h2>Elige quién entra al nido</h2><label class="nick" for="nick">Tu nick <input id="nick" type="text" maxlength="12" autocomplete="nickname" spellcheck="false" placeholder="Jugador"></label>');
+    const field = head.querySelector('input');
+    field.value = nick; field.oninput = () => setNick(field.value);
     const d = el('div', 'choose');
     d.append(
       picker('heroe', 'Tu héroe', HEROES, hero, id => portraitCanvas(240, 260, (c, t) => HEROES[id].retrato(c, t)), id => {
@@ -2315,10 +2371,16 @@ function showPanel() {
     const a = el('div', 'actions');
     if (resume) { a.append(button('Seguir en el sector ' + resume.level, '', go(resume)), button('Partida nueva', 'ghost', go())); } else a.append(button('Jugar', '', go()));
     primary = a.firstChild.onclick;
+    a.append(button('Top 10', 'ghost', () => setState('scores')));
     const h = document.createElement('p');
     h.innerHTML = '<span class="key-only">Muévete con las flechas o W A S D.</span><span class="touch-only">Desliza el dedo o usa el mando.</span> Recoge todas las celdas. Las balizas de las esquinas llaman a un centinela que caza por ti.';
     // quien ya superó un capítulo sabe jugar: en lugar de la ayuda ve dónde puede empezar
     if (reached < 2) a.appendChild(h); else chapters(a);
+  } else if (state === 'scores') {
+    el('h2', '', 'Top 10');
+    ranking();
+    const a = el('div', 'actions'), b = button('Volver', '', () => setState('title'));
+    a.append(b); primary = b.onclick;
   } else if (state === 'chapter') {
     const R = RACES[race], ch = cfg.ch, done = ch - 1;
     el('p', 'tag', 'Capítulo ' + done + ' superado');
@@ -2342,19 +2404,25 @@ function showPanel() {
     const a = el('div', 'actions'), b = button('Seguir jugando', '', () => togglePause());
     a.append(b, button('Cambiar de héroe', 'ghost', () => setState('title'))); primary = b.onclick;
   } else if (state === 'over') {
+    host = el('div', 'col');
     el('p', 'tag', 'Fin de la partida');
     el('h2', '', score >= best && score > 0 ? 'Nuevo récord. El nido ganó esta vez' : 'El nido ganó esta vez');
     el('div', 'scoreline', '<div class="stat"><small>Puntos</small><b>' + pad(score, 6) + '</b></div><div class="stat"><small>Sector alcanzado</small><b>' + pad(level, 2) + '</b></div><div class="stat"><small>Récord</small><b>' + pad(best, 6) + '</b></div>');
     const a = el('div', 'actions'), b = button('Jugar otra vez', '', go());
     a.append(b, button('Cambiar de héroe', 'ghost', () => setState('title'))); primary = b.onclick;
     chapters();
+    host = panel; host = el('div', 'col');
+    const place = top10.findIndex(r => r.id === run) + 1;
+    el('p', 'place', place ? 'Entraste al top 10 en el puesto ' + place + '.' : 'Esta vez no entraste al top 10.');
+    ranking();
   }
 }
 let primary = null;
 function setState(s) {
   state = s; stateT = 0;
+  if (s === 'over' || s === 'title') record();
   document.body.dataset.state = s;
-  const show = s === 'title' || s === 'paused' || s === 'over' || s === 'chapter';
+  const show = s === 'title' || s === 'paused' || s === 'over' || s === 'chapter' || s === 'scores';
   overlay.hidden = !show;
   if (show) { showPanel(); const b = panel.querySelector('.btn'); if (b) b.focus({ preventScroll: true }); }
   $('btnPause').textContent = s === 'paused' ? 'Seguir' : 'Pausa';
@@ -2389,6 +2457,10 @@ const KEYS = {
 };
 addEventListener('keydown', e => {
   if (e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.target && e.target.id === 'nick') {      // al escribir el nick, las teclas son letras
+    if (e.code === 'Enter' && !e.isComposing && primary) { e.preventDefault(); primary(); }
+    return;
+  }
   const k = KEYS[e.code];
   if (k && !overlay.hidden) return;       // en los menús las flechas mueven la selección
   if (k) { e.preventDefault(); audio(); wanted = { x: k[0], y: k[1] }; return; }
@@ -2423,6 +2495,8 @@ addEventListener('pointerup', () => { swipe = null; });
 addEventListener('pointercancel', () => { swipe = null; });
 addEventListener('blur', () => { if (state === 'play') togglePause(); });
 document.addEventListener('visibilitychange', () => { if (document.hidden && state === 'play') togglePause(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) record(); });
+addEventListener('pagehide', record);
 addEventListener('resize', fit);
 
 /* ---------- Bucle principal ---------- */
@@ -2438,7 +2512,7 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 function start(saved) {
-  if (saved && saved.playing && saved.level) resume = { level: saved.level, score: saved.score || 0, lives: saved.lives || 3 };
+  if (saved && saved.playing && saved.level) resume = { level: saved.level, score: saved.score || 0, lives: saved.lives || 3, run: saved.run };
   if (saved) choose(saved.hero, saved.race);
   if (resume) unlock(resume.level);
   buildLevel();
@@ -2448,7 +2522,7 @@ function start(saved) {
   requestAnimationFrame(frame);
 }
 const hot = window.claude && window.claude.hot;
-if (hot && hot.snapshot) hot.snapshot(() => ({ level, score, lives, hero, race, playing: state !== 'title' && state !== 'over' }));
+if (hot && hot.snapshot) hot.snapshot(() => ({ level, score, lives, hero, race, run, playing: state !== 'title' && state !== 'scores' && state !== 'over' }));
 if (hot && hot.ready) hot.ready(start); else start((hot && hot.data) || {});
 
 // gancho mínimo para pruebas automáticas
