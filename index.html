@@ -494,7 +494,7 @@ let resume = null;
 // top 10 de este navegador: cada partida ocupa un solo puesto, que se actualiza si mejora
 const TOP_KEY = 'nido-estelar-top', NICK_KEY = 'nido-estelar-nick', TOP_N = 10;
 let nick = '', top10 = [], run = null;
-const cleanNick = v => String(v || '').replace(/\s+/g, ' ').trim().slice(0, 12);
+const cleanNick = v => String(v || '').replace(/[^\p{L}\p{N} _.-]/gu, '').replace(/\s+/g, ' ').trim().slice(0, 12);
 try { nick = cleanNick(localStorage.getItem(NICK_KEY)); } catch (e) {}
 try {
   const saved = JSON.parse(localStorage.getItem(TOP_KEY) || '[]');
@@ -504,9 +504,47 @@ function setNick(v) {
   nick = cleanNick(v);
   try { localStorage.setItem(NICK_KEY, nick); } catch (e) {}
 }
+
+/* Top 10 compartido (Firestore). Con el proyecto vacío, la lista es solo de este navegador.
+   Cada partida se envía una vez, al terminar; si no hay conexión, se reintenta al volver a abrir. */
+const NUBE = { proyecto: '', base: 'https://firestore.googleapis.com/v1' };
+const PEND_KEY = 'nido-estelar-pendientes';
+const FEO = /puta|puto|mierda|verga|pendej|marica|maric[oó]n|cabron|cabrón|culo|pene|nazi|hitler|fuck|shit|nigg|bitch/i;
+let world = { rows: [], ok: false }, sent = '', pend = [];
+try { const q = JSON.parse(localStorage.getItem(PEND_KEY) || '[]'); if (Array.isArray(q)) pend = q.filter(r => r && r.id && r.p >= 10).slice(0, 20); } catch (e) {}
+function savePend() { try { localStorage.setItem(PEND_KEY, JSON.stringify(pend)); } catch (e) {} }
+function cloud(op, body) {
+  const stop = new AbortController(), timer = setTimeout(() => stop.abort(), 7000);
+  return fetch(NUBE.base + '/projects/' + NUBE.proyecto + '/databases/(default)/documents:' + op, { method: 'POST', body: JSON.stringify(body), signal: stop.signal }).finally(() => clearTimeout(timer));
+}
+async function sendScores() {
+  for (const r of pend.slice()) {
+    const n = !r.n || FEO.test(r.n) ? 'Jugador' : r.n;
+    const res = await cloud('commit', { writes: [{
+      update: { name: 'projects/' + NUBE.proyecto + '/databases/(default)/documents/puntajes/' + r.id, fields: { n: { stringValue: n }, p: { integerValue: String(r.p) }, s: { integerValue: String(r.s) } } },
+      updateTransforms: [{ fieldPath: 't', setToServerValue: 'REQUEST_TIME' }], currentDocument: { exists: false },
+    }] });
+    if (res.status === 429 || res.status >= 500) throw new Error('sin servicio');
+    pend = pend.filter(x => x.id !== r.id); savePend();       // guardado, repetido o rechazado: no se insiste
+  }
+}
+let busy = Promise.resolve();
+function syncTop() {
+  busy = busy.then(async () => {
+    try {
+      await sendScores();
+      const res = await cloud('runQuery', { structuredQuery: { from: [{ collectionId: 'puntajes' }], orderBy: [{ field: { fieldPath: 'p' }, direction: 'DESCENDING' }], limit: TOP_N } });
+      if (!res.ok) throw new Error('sin lista');
+      const rows = (await res.json()).filter(d => d.document).map(({ document: d }) => ({ id: d.name.split('/').pop(), n: cleanNick(d.fields.n && d.fields.n.stringValue) || 'Jugador', p: +(d.fields.p && d.fields.p.integerValue) || 0, s: +(d.fields.s && d.fields.s.integerValue) || 0 }));
+      world = { rows, ok: true };
+    } catch (e) { world = { rows: world.rows, ok: false }; }
+  });
+  return busy;
+}
 function record() {
   if (!run || score <= 0) return;
   const id = run;
+  if (NUBE.proyecto && id !== sent && score >= 10) { pend = pend.filter(r => r.id !== id).concat({ id, n: nick, p: score, s: level }).slice(-20); savePend(); }
   top10 = top10.filter(r => r.id !== id).concat({ id, n: nick || 'Jugador', p: score, s: level }).sort((a, b) => b.p - a.p).slice(0, TOP_N);
   try { localStorage.setItem(TOP_KEY, JSON.stringify(top10)); } catch (e) {}
 }
@@ -2337,14 +2375,28 @@ function showPanel() {
   let host = panel;
   const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html) e.innerHTML = html; host.appendChild(e); return e; };
   const go = from => () => { audio(); sfx.start(); newGame(from); };
-  const ranking = () => {
-    if (!top10.length) { el('p', '', 'Todavía no hay puntajes. Juega una partida y tu nick saldrá aquí.'); return; }
-    const t = el('table', 'top', '<thead><tr><th scope="col">Puesto</th><th scope="col">Nick</th><th scope="col">Sector</th><th scope="col">Puntos</th></tr></thead><tbody></tbody>');
-    top10.forEach((r, i) => {
-      const tr = t.tBodies[0].insertRow();
-      if (r.id === run) tr.className = 'me';
-      for (const v of [i + 1, r.n, r.s || '–', String(r.p).replace(/\B(?=(\d{3})+$)/g, '.')]) tr.insertCell().textContent = v;
-    });
+  // la tabla se dibuja al momento y se actualiza cuando responde el servidor
+  const ranking = place => {
+    const box = el('div', 'col'); box.setAttribute('aria-live', 'polite');
+    const paint = loading => {
+      const shared = !!NUBE.proyecto && (world.ok || (loading && world.rows.length)), rows = shared ? world.rows : top10;
+      box.innerHTML = '';
+      const p = text => { const e = document.createElement('p'); e.className = 'place'; e.textContent = text; box.append(e); };
+      if (NUBE.proyecto && loading) { p('Cargando la lista de todos…'); return; }
+      if (place) { const k = rows.findIndex(r => r.id === run) + 1; p(k ? 'Entraste al top 10 en el puesto ' + k + '.' : 'Esta vez no entraste al top 10.'); }
+      if (NUBE.proyecto && !shared) p('No hay conexión con la lista de todos. Estos son los puntajes de este navegador.');
+      if (!rows.length) { p('Todavía no hay puntajes. Juega una partida y tu nick saldrá aquí.'); return; }
+      const t = document.createElement('table'); t.className = 'top';
+      t.innerHTML = '<thead><tr><th scope="col">Puesto</th><th scope="col">Nick</th><th scope="col">Sector</th><th scope="col">Puntos</th></tr></thead><tbody></tbody>';
+      rows.forEach((r, i) => {
+        const tr = t.tBodies[0].insertRow();
+        if (r.id === run) tr.className = 'me';
+        for (const v of [i + 1, r.n, r.s || '–', String(r.p).replace(/\B(?=(\d{3})+$)/g, '.')]) tr.insertCell().textContent = v;
+      });
+      box.append(t);
+    };
+    paint(!!NUBE.proyecto);
+    if (NUBE.proyecto) syncTop().then(() => { if (box.isConnected) paint(false); });
   };
   const chapters = box => {
     if (reached < 2) return;
@@ -2357,7 +2409,7 @@ function showPanel() {
     }
   };
   if (state === 'title') {
-    const head = el('div', 'head', '<h2>Elige quién entra al nido</h2><label class="nick" for="nick">Tu nick <input id="nick" type="text" maxlength="12" autocomplete="nickname" spellcheck="false" placeholder="Jugador"></label>');
+    const head = el('div', 'head', '<h2>Elige quién entra al nido</h2><label class="nick" for="nick">' + (NUBE.proyecto ? 'Tu nick (lo verán todos)' : 'Tu nick') + ' <input id="nick" type="text" maxlength="12" autocomplete="nickname" spellcheck="false" placeholder="Jugador"></label>');
     const field = head.querySelector('input');
     field.value = nick; field.oninput = () => setNick(field.value);
     const d = el('div', 'choose');
@@ -2377,7 +2429,7 @@ function showPanel() {
     // quien ya superó un capítulo sabe jugar: en lugar de la ayuda ve dónde puede empezar
     if (reached < 2) a.appendChild(h); else chapters(a);
   } else if (state === 'scores') {
-    el('h2', '', 'Top 10');
+    el('h2', '', NUBE.proyecto ? 'Top 10 de todos' : 'Top 10');
     ranking();
     const a = el('div', 'actions'), b = button('Volver', '', () => setState('title'));
     a.append(b); primary = b.onclick;
@@ -2411,16 +2463,17 @@ function showPanel() {
     const a = el('div', 'actions'), b = button('Jugar otra vez', '', go());
     a.append(b, button('Cambiar de héroe', 'ghost', () => setState('title'))); primary = b.onclick;
     chapters();
-    host = panel; host = el('div', 'col');
-    const place = top10.findIndex(r => r.id === run) + 1;
-    el('p', 'place', place ? 'Entraste al top 10 en el puesto ' + place + '.' : 'Esta vez no entraste al top 10.');
-    ranking();
+    host = panel;
+    ranking(true);
   }
 }
 let primary = null;
 function setState(s) {
   state = s; stateT = 0;
-  if (s === 'over' || s === 'title') record();
+  if (s === 'over' || s === 'title') {
+    record();
+    if (NUBE.proyecto && pend.length) { sent = run; syncTop(); }
+  }
   document.body.dataset.state = s;
   const show = s === 'title' || s === 'paused' || s === 'over' || s === 'chapter' || s === 'scores';
   overlay.hidden = !show;

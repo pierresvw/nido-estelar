@@ -1,0 +1,20 @@
+rules_version = '2';
+// Top 10 de Nido Estelar: cualquiera puede leer los 10 mejores y añadir un puntaje
+// razonable; nadie puede cambiar ni borrar los que ya están.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /puntajes/{partida} {
+      allow list: if request.query.limit <= 10;
+      allow create: if partida.matches('[a-z0-9]{8,24}')
+        && request.resource.data.keys().hasOnly(['n', 'p', 's', 't'])
+        && request.resource.data.keys().hasAll(['n', 'p', 's', 't'])
+        && request.resource.data.n is string
+        && request.resource.data.n.matches('[\\p{L}\\p{N}_.-]([\\p{L}\\p{N} _.-]{0,10}[\\p{L}\\p{N}_.-])?')
+        && !request.resource.data.n.lower().matches('.*(puta|puto|mierda|verga|pendej|marica|maric[oó]n|cabron|cabrón|culo|pene|nazi|hitler|fuck|shit|nigg|bitch).*')
+        && request.resource.data.s is int && request.resource.data.s >= 1 && request.resource.data.s <= 500
+        && request.resource.data.p is int && request.resource.data.p >= 10 && request.resource.data.p <= 60000 * request.resource.data.s
+        && request.resource.data.t == request.time;
+      allow get, update, delete: if false;
+    }
+  }
+}
