@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Nido Estelar</title>
-<meta name="claude:search" content="Nido Estelar es un videojuego original de laberinto para el navegador. Eliges un héroe (un soldado espacial, un lancero del alba o una reina polilla) y la raza que te persigue: reptadores, autómatas o medusas del vacío. Recoges celdas de energía y activas balizas que llaman a un centinela que caza por ti; cada tres sectores sale un jefe. Tiene música adaptativa, voces en español, dificultad creciente y controles de teclado y táctiles. Arcade de laberinto, maze chase.">
+<meta name="claude:search" content="Nido Estelar es un videojuego original de laberinto para el navegador. Eliges un héroe (un soldado espacial, un lancero del alba o una reina polilla) y la raza que te persigue: reptadores, autómatas o medusas del vacío. Recoges celdas de energía y activas balizas que llaman a un centinela que caza por ti; cada 10 sectores hay un duelo final y se suman unidades y aliados nuevos. Tiene música adaptativa, voces en español, dificultad creciente y controles de teclado y táctiles. Arcade de laberinto, maze chase.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=Tektur:wght@500;700;900&display=swap" rel="stylesheet">
@@ -258,6 +258,10 @@ kbd {
   .wide .actions { flex-wrap: wrap; gap: 8px; position: sticky; bottom: 0; background: var(--hull); padding: 10px 0 14px; }
 }
 @media (min-width: 721px) and (max-height: 700px) { .panel.wide { width: min(860px, 100%); padding: 12px 18px; gap: 8px; } .wide h2 { font-size: 20px; } }
+.news { display: grid; gap: 10px; }
+.new { display: flex; align-items: center; gap: 14px; }
+.new canvas { flex: none; width: 96px; height: 84px; border-radius: 6px; background: var(--void); }
+.new p { font-size: 14px; }
 body[data-state="title"] .dpad { display: none; }
 </style>
 </head>
@@ -329,17 +333,28 @@ const THEMES = [
   { edge: '#c9a2ff', fill: '#2c1b55', floor: '#0d091f' },
 ];
 
-/* ---------- Dificultad por sector ---------- */
+/* ---------- Dificultad por sector ----------
+   Cada capítulo tiene 10 sectores y cierra con un duelo final. Al empezar un capítulo
+   la presión baja un poco, porque llegan unidades nuevas. */
+const CAP = 10;                           // sectores por capítulo
+const chapterOf = L => Math.floor((L - 1) / CAP) + 1;
 function cfgFor(L) {
+  const ch = chapterOf(L), p = (L - 1) % CAP + 1, final = p === CAP;
+  const e = ch === 1 ? p : Math.min(10, p + 2 + 2 * ch);
+  const bugs = Math.min(6, 3 + Math.floor(e / 2)), nuevos = Math.min(3, 1 + Math.floor(p / 3));
+  // cuántos de cada unidad salen: [grupo del capítulo 2, grupo del capítulo 3]
+  const mix = ch === 1 ? [0, 0] : ch === 2 ? [nuevos, 0] : ch === 3 ? [Math.min(2, nuevos), nuevos] : [2, 3];
   return {
-    bugs: Math.min(6, 3 + Math.floor(L / 2)),
-    bugSpeed: Math.min(5.8, 4.1 + 0.28 * (L - 1)),
-    eps: Math.max(0.04, 0.30 - 0.04 * (L - 1)),       // cuánto se equivocan al perseguir
-    sentTime: Math.max(4, 6.5 - 0.3 * (L - 1)),         // segundos que duran los centinelas
-    respawn: Math.max(2, 5 - 0.4 * (L - 1)),
-    boss: L % 3 === 0,                                // la Matriarca sale cada tres sectores
-    bossHp: Math.min(5, 2 + Math.floor(L / 3)),
-    core: L % 2 === 0 || L % 3 === 0,                 // sectores donde puede formarse el núcleo          // segundos hasta que un reptador vuelve a salir
+    ch, p, final, mix,
+    bugs: final ? Math.min(4, bugs) : bugs,
+    elite: Math.min(6, Math.max(0, ch - 3) * 2),      // desde el capítulo 4, unidades con una vida extra
+    bugSpeed: Math.min(5.8, 4.1 + 0.28 * (e - 1)),
+    eps: Math.max(0.04, 0.30 - 0.04 * (e - 1)),       // cuánto se equivocan al perseguir
+    sentTime: final ? 5.5 : Math.max(4, 6.5 - 0.3 * (e - 1)), // segundos que duran los centinelas
+    respawn: final ? 5 : Math.max(2, 5 - 0.4 * (e - 1)),      // segundos hasta que un enemigo vuelve a salir
+    boss: final || p === 3 || p === 6,                // jefes de paso en el 3 y el 6; el grande, en el 10
+    bossHp: final ? Math.min(14, 6 + 2 * ch) : Math.min(5, 2 + Math.floor(e / 3)),
+    core: p % 2 === 0 || p % 3 === 0 || (ch > 1 && p === 1), // sectores donde puede formarse el núcleo
   };
 }
 
@@ -414,11 +429,14 @@ const HEROES = {
   polilla: { nombre: 'Nyra', rol: 'Reina polilla', col: '#ff9ac2', col2: '#ffeccc', don: 'Su polvo de alas la salva de un golpe en cada sector.', draw: (c, x, y, a, s, k) => drawMoth(c, x, y, a, s, k), retrato: portraitMoth },
 };
 const RACES = {
-  reptadores: { nombre: 'Reptadores', muchos: 'reptadores', jefe: 'la Matriarca', col: '#7ddc4a', jefeCol: '#ff4fa3', mancha: '90,175,50', raiz: ['120,200,70', '50,120,35'], vel: 1, eps: 0, don: 'Equilibrados: persiguen, emboscan y rodean. Los manda la Matriarca.', draw: drawBug, boss: drawBoss, nest: drawNest },
-  automatas: { nombre: 'Autómatas', muchos: 'autómatas', jefe: 'el Coloso', col: '#ffa04a', jefeCol: '#ff5a3d', mancha: '40,30,26', raiz: ['255,160,74', '96,74,60'], vel: 1.08, eps: 0.1, don: 'Más rápidos, pero se equivocan más de camino. Los manda el Coloso.', draw: drawDrone, boss: drawColossus, nest: drawForge },
-  medusas: { nombre: 'Medusas del vacío', muchos: 'medusas', jefe: 'la Abisal', col: '#c79bff', jefeCol: '#5fe6ff', mancha: '150,110,230', raiz: ['199,155,255', '84,58,150'], vel: 0.92, eps: -0.12, don: 'Más lentas, pero casi nunca pierden tu rastro. Las manda la Abisal.', draw: drawJelly, boss: drawAbyssal, nest: drawRift },
+  reptadores: { nombre: 'Reptadores', muchos: 'reptadores', gran: 'la Gran Matriarca', units: [{ nombre: 'Saltador', muchos: 'saltadores', mec: 'dash', don: 'Si te ve en línea recta, se detiene y embiste.', draw: drawHopper }, { nombre: 'Ponedora', muchos: 'ponedoras', mec: 'split', don: 'Al caer suelta dos crías.', draw: drawLayer }], jefe: 'la Matriarca', col: '#7ddc4a', jefeCol: '#ff4fa3', mancha: '90,175,50', raiz: ['120,200,70', '50,120,35'], vel: 1, eps: 0, don: 'Equilibrados: persiguen, emboscan y rodean. Los manda la Matriarca.', draw: drawBug, boss: drawBoss, nest: drawNest },
+  automatas: { nombre: 'Autómatas', muchos: 'autómatas', gran: 'el Gran Coloso', units: [{ nombre: 'Blindado', muchos: 'blindados', mec: 'armor', don: 'Su escudo aguanta el primer golpe.', draw: drawVault }, { nombre: 'Ariete', muchos: 'arietes', mec: 'dash', don: 'Si te ve en línea recta, se detiene y embiste.', draw: drawRam }], jefe: 'el Coloso', col: '#ffa04a', jefeCol: '#ff5a3d', mancha: '40,30,26', raiz: ['255,160,74', '96,74,60'], vel: 1.08, eps: 0.1, don: 'Más rápidos, pero se equivocan más de camino. Los manda el Coloso.', draw: drawDrone, boss: drawColossus, nest: drawForge },
+  medusas: { nombre: 'Medusas del vacío', muchos: 'medusas', gran: 'la Gran Abisal', units: [{ nombre: 'Velo', muchos: 'velos', mec: 'veil', don: 'Se vuelve casi invisible, salvo cuando está cerca.', draw: drawVeil }, { nombre: 'Racimo', muchos: 'racimos', mec: 'split', don: 'Al caer suelta dos crías.', draw: drawCluster }], jefe: 'la Abisal', col: '#c79bff', jefeCol: '#5fe6ff', mancha: '150,110,230', raiz: ['199,155,255', '84,58,150'], vel: 0.92, eps: -0.12, don: 'Más lentas, pero casi nunca pierden tu rastro. Las manda la Abisal.', draw: drawJelly, boss: drawAbyssal, nest: drawRift },
 };
 let hero = 'soldado', race = 'reptadores';
+const mecOf = b => b.unit ? RACES[race].units[b.unit - 1].mec : '';
+const bossName = () => cfg.final ? RACES[race].gran : RACES[race].jefe;
+const toBoss = n => ('a ' + n).replace(/^a el /, 'al ');
 const CHOICE_KEY = 'nido-estelar-eleccion';
 function choose(h, r) {
   if (HEROES[h]) hero = h;
@@ -438,6 +456,8 @@ let player = null, bugs = [], sentinels = [];
 let sentTime = 0, combo = 0;
 let boss = null, ally = null, allyT = 0, boost = 0;
 let core = { kills: 0, on: false, t: 0 };
+let dog = null, dogT = 0, barkT = 0;      // Cometa, la aliada que llega desde el capítulo 2
+let recharge = [];                        // balizas que se recargan en el duelo final
 let shield = false, safeT = 0;            // escudo de Nyra y segundos sin daño tras gastarlo
 let lastDanger = 0;
 let totalCells = 0, halfSaid = false, fewSaid = false, nextMilestone = 1000, fireT = 0;
@@ -516,9 +536,22 @@ function buildLevel() {
   }
   for (const [x, y] of [[1, 1], [COLS - 2, 1], [1, ROWS - 2], [COLS - 2, ROWS - 2]]) pick[idx(x, y)] = 2;
   totalCells = remaining; halfSaid = false; fewSaid = false;
-  boss = cfg.boss ? Object.assign(mkEnt(NEST.x, NEST.y, 5), { hp: cfg.bossHp, maxHp: cfg.bossHp, state: 'wait', timer: 7, inv: 0, stun: 0, phase: 0 }) : null;
+  boss = cfg.boss ? Object.assign(mkEnt(NEST.x, NEST.y, 5), { hp: cfg.bossHp, maxHp: cfg.bossHp, state: 'wait', timer: cfg.final ? 4 : 7, summon: 8, cd: 3, wind: 0, dash: 0, inv: 0, stun: 0, phase: 0 }) : null;
+  recharge = [];
   renderMaze();
   resetActors();
+}
+// deja una unidad lista para salir: vida, tiempos y habilidad
+function outfit(b) {
+  b.hp = 1 + (mecOf(b) === 'armor' ? 1 : 0) + (b.elite ? 1 : 0);
+  b.inv = 0; b.ice = 0; b.wind = 0; b.dash = 0; b.cd = 1.5; b.aim = null; b.alpha = 1;
+}
+function hatch(x, y, n) {
+  for (let i = 0; i < n && bugs.filter(b => b.mini).length < 4; i++) {
+    const m = mkEnt(x, y, cfg.bugSpeed * 0.92);
+    Object.assign(m, { state: 'hunt', mini: true, unit: 0, elite: false, kind: i % 2 ? 3 : 0, phase: Math.random() * 6.28 });
+    outfit(m); m.inv = 0.7; bugs.push(m);
+  }
 }
 function resetActors() {
   player = mkEnt(START.x, START.y, PLAYER_SPEED);
@@ -528,12 +561,16 @@ function resetActors() {
   for (let i = 0; i < cfg.bugs; i++) {
     const b = mkEnt(NEST.x, NEST.y, cfg.bugSpeed);
     b.state = 'nest'; b.timer = 1.2 + i * 2.2; b.kind = i % 4; b.phase = Math.random() * 6.28;
+    // las unidades nuevas salen primero, para que se vean
+    b.unit = i < cfg.mix[1] ? 2 : i < cfg.mix[0] + cfg.mix[1] ? 1 : 0;
+    b.elite = i >= cfg.bugs - cfg.elite;
+    outfit(b);
     bugs.push(b);
   }
   sentinels = []; sentTime = 0; combo = 0;
-  ally = null; allyT = 0; boost = 0;
+  ally = null; allyT = 0; boost = 0; dog = null; dogT = 0;
   core = { kills: 0, on: false, t: 0 };
-  if (boss && boss.state !== 'dead') Object.assign(boss, { state: 'wait', timer: 7, x: NEST.x, y: NEST.y, dx: 0, dy: 0, t: 0, inv: 0, stun: 0 });
+  if (boss && boss.state !== 'dead') Object.assign(boss, { state: 'wait', timer: cfg.final ? 4 : 7, x: NEST.x, y: NEST.y, dx: 0, dy: 0, t: 0, inv: 0, stun: 0, wind: 0, dash: 0 });
 }
 function newGame(from) {
   level = (from && from.level) || 1;
@@ -573,14 +610,17 @@ function arrivePlayer(e) {
   pick[i] = 0; remaining--;
   if (p === 1) { addScore(10); at(e.x, sfx.cell); }
   else { addScore(50); activate(e.x, e.y); }
-  if (remaining === 0 && state === 'play') {
-    addScore(500 * level);
-    sentinels = []; sentTime = 0; ally = null; core.on = false; boost = 0;
-    sfx.fanfare();
-    say('clear', true);
-    setState('clear');
-  } else if (!halfSaid && remaining <= totalCells / 2) { halfSaid = true; say('half'); }
+  if (cfg.final) { if (p === 2) recharge.push({ x: e.x, y: e.y, t: 9 }); return; }   // el duelo acaba al caer el jefe
+  if (remaining === 0 && state === 'play') clearSector();
+  else if (!halfSaid && remaining <= totalCells / 2) { halfSaid = true; say('half'); }
   else if (!fewSaid && remaining <= 12) { fewSaid = true; say('few'); }
+}
+function clearSector() {
+  addScore(500 * level);
+  sentinels = []; sentTime = 0; ally = null; dog = null; core.on = false; boost = 0;
+  if (cfg.final) { bugs = []; if (lives < 5) lives++; sfx.triumph(); } else sfx.fanfare();
+  say('clear', true);
+  setState('clear');
 }
 function activate(x, y) {
   sentTime = cfg.sentTime;
@@ -593,9 +633,34 @@ function activate(x, y) {
   if (sentinels.length) return;       // ya están en el sector: solo se renueva el tiempo
   combo = 0;
   sentinels = [mkEnt(x, y, SENTINEL_SPEED)];
-  for (const b of bugs) if (b.state !== 'nest') flip(b);
+  for (const b of bugs) if (b.state !== 'nest') { b.wind = b.dash = 0; if (b.ice <= 0) flip(b); }
+}
+// si el jugador está en línea recta y sin muros por medio, prepara la embestida
+function lineUp(b) {
+  const [x, y] = tileOf(player), dx = Math.sign(x - b.x), dy = Math.sign(y - b.y);
+  if (b.cd > 0 || (dx && dy) || (!dx && !dy)) return false;
+  const n = Math.abs(x - b.x) + Math.abs(y - b.y);
+  if (n < 2 || n > 6) return false;
+  for (let i = 1; i < n; i++) if (!open(b.x + dx * i, b.y + dy * i)) return false;
+  b.aim = { x: dx, y: dy }; b.wind = 0.6;
+  at(b.x, sfx.windup);
+  return true;
+}
+// true mientras la embestida decide el movimiento
+function dashing(b, dt, normal) {
+  b.cd -= dt;
+  if (b.wind > 0) { b.wind -= dt; if (b.wind <= 0) { b.dash = 0.75; at(px(b), sfx.dash); } return true; }
+  if (b.dash > 0) { b.dash -= dt; b.speed = 8.4; if (b.dash <= 0) { b.cd = 4; b.speed = normal; } }
+  return false;
+}
+function keepDash(b) {
+  if (open(b.x + b.aim.x, b.y + b.aim.y)) return b.aim;
+  b.dash = 0; b.cd = 4;
+  return null;
 }
 function chooseBug(b) {
+  if (b.dash > 0) { const d = keepDash(b); if (d) return d; }
+  if (mecOf(b) === 'dash' && !sentinels.length && lineUp(b)) return null;
   let opts = DIRS.filter(d => open(b.x + d.x, b.y + d.y) && !(d.x === -b.dx && d.y === -b.dy));
   if (!opts.length) opts = DIRS.filter(d => open(b.x + d.x, b.y + d.y));
   if (!opts.length) return null;
@@ -618,12 +683,25 @@ function chooseSentinel(s) {
   if (!opts.length) return null;
   return bestDir(opts, d => s.map[idx(s.x + d.x, s.y + d.y)]);
 }
+// golpe a una unidad: las que tienen blindaje o son de élite resisten
+function hitBug(b, crush) {
+  if (b.inv > 0 && !crush) return;
+  if (b.hp > 1 && !crush) {
+    b.hp--; b.inv = 0.9; b.wind = b.dash = 0; flip(b);
+    burst(px(b), py(b), '#d9ecff', 14, 5);
+    rings.push({ x: px(b), y: py(b), r0: 0.2, r1: 1, life: 0.3, max: 0.3, color: '#ffffff', w: 3 });
+    at(px(b), sfx.clank);
+    return;
+  }
+  killBug(b);
+}
 function killBug(b) {
+  const [bx, by] = tileOf(b), split = mecOf(b) === 'split';
   combo++;
   const pts = 200 * combo;
   addScore(pts);
   say('kill');
-  if (cfg.core && !core.on && !ally) { core.kills++; if (core.kills >= 3) formCore(); }
+  if (cfg.core && !b.mini && !core.on && !ally && !dog) { core.kills++; if (core.kills >= 3) formCore(); }
   burst(px(b), py(b), RACES[race].col, 22, 6);
   splats.push({ x: px(b), y: py(b), life: 7, seed: (Math.random() * 1e9) | 0 });
   rings.push({ x: px(b), y: py(b), r0: 0.2, r1: 1.2, life: 0.35, max: 0.35, color: '#ffe08a', w: 3 });
@@ -632,6 +710,9 @@ function killBug(b) {
   shake = 0.25;
   at(px(b), () => sfx.kill(combo));
   b.state = 'nest'; b.timer = cfg.respawn; b.x = NEST.x; b.y = NEST.y; b.dx = 0; b.dy = 0; b.t = 0; b.age = 0;
+  outfit(b);
+  if (b.mini) bugs.splice(bugs.indexOf(b), 1);
+  if (split) hatch(bx, by, 2);
 }
 function killPlayer() {
   if (safeT > 0) return false;
@@ -670,7 +751,7 @@ function updatePlay(dt) {
   distS = sentinels.length ? bfs(sentinels.map(tileOf)) : null;
 
   // si un reptador está muy cerca y no hay nadie que ayude, el soldado pide refuerzos por radio
-  if (!sentinels.length && !ally && time - lastDanger > 7 && bugs.some(b => b.state === 'hunt' && distP[idx(Math.round(px(b)), Math.round(py(b)))] <= 3)) {
+  if (!sentinels.length && !ally && !dog && time - lastDanger > 7 && bugs.some(b => b.state === 'hunt' && distP[idx(Math.round(px(b)), Math.round(py(b)))] <= 3)) {
     lastDanger = time;
     say('danger');
   }
@@ -691,7 +772,15 @@ function updatePlay(dt) {
       continue;
     }
     b.age += dt;
-    b.speed = fleeing ? cfg.bugSpeed * 0.6 : cfg.bugSpeed;
+    b.inv = Math.max(0, b.inv - dt);
+    if (b.ice > 0) { b.ice -= dt; continue; }
+    const v = cfg.bugSpeed * (b.mini ? 0.92 : 1);
+    b.speed = fleeing ? v * 0.6 : v;
+    if (mecOf(b) === 'dash' && dashing(b, dt, v)) continue;
+    if (mecOf(b) === 'veil') {
+      const hide = (b.age + b.phase) % 4.4 > 2.2 && gap(b, player) > 2.6;
+      b.alpha += ((hide ? 0.1 : 1) - b.alpha) * Math.min(1, dt * 5);
+    }
     advance(b, dt, chooseBug);
   }
 
@@ -703,14 +792,18 @@ function updatePlay(dt) {
         boss.state = 'hunt'; boss.age = 0;
         rings.push({ x: NEST.x, y: NEST.y, r0: 0.3, r1: 3, life: 0.9, max: 0.9, color: RACES[race].jefeCol, w: 5 });
         burst(NEST.x, NEST.y, RACES[race].jefeCol, 30, 7);
-        shake = 0.5; sfx.bossWarn(); say('boss', true);
+        shake = cfg.final ? 0.9 : 0.5; sfx.bossWarn(); say('boss', true);
       }
     } else {
       boss.age += dt;
       boss.inv = Math.max(0, boss.inv - dt);
       boss.stun = Math.max(0, boss.stun - dt);
       boss.speed = Math.min(5.7, cfg.bugSpeed * 1.1) * (fleeing ? 0.8 : 1);
-      if (boss.stun <= 0) advance(boss, dt, chooseBoss);
+      if (cfg.final) {
+        boss.summon -= dt;                     // el jefe final llama crías
+        if (boss.summon <= 0 && !fleeing) { boss.summon = 9; hatch(...tileOf(boss), 2); burst(px(boss), py(boss), RACES[race].col, 18, 5); at(px(boss), sfx.spawn); }
+      }
+      if (boss.stun <= 0 && !(cfg.final && boss.hp <= boss.maxHp / 2 && dashing(boss, dt, boss.speed))) advance(boss, dt, chooseBoss);
     }
   }
 
@@ -739,17 +832,47 @@ function updatePlay(dt) {
     if (ally && (ally.dx || ally.dy)) ally.face = { x: ally.dx, y: ally.dy };
   }
 
+  // Cometa: te escolta y su ladrido congela a los enemigos cercanos
+  if (dog) {
+    dogT -= dt; barkT -= dt; dog.age += dt;
+    dog.map = distP;
+    advance(dog, dt, chooseSentinel);
+    if (dog.dx || dog.dy) dog.face = { x: dog.dx, y: dog.dy };
+    const near = bugs.filter(b => b.state === 'hunt' && b.ice <= 0 && gap(b, dog) < 3.6), nearBoss = boss && boss.state === 'hunt' && gap(boss, dog) < 3.6;
+    if (barkT <= 0 && (near.length || nearBoss)) {
+      barkT = 2.6;
+      for (const b of near) { b.ice = 2; b.wind = b.dash = 0; }
+      if (nearBoss) { boss.stun = 1.2; boss.wind = boss.dash = 0; }
+      rings.push({ x: px(dog), y: py(dog), r0: 0.4, r1: 3.6, life: 0.5, max: 0.5, color: '#bff0ff', w: 5 });
+      burst(px(dog), py(dog), '#d9f7ff', 20, 7);
+      at(px(dog), sfx.bark);
+    }
+    if (dogT <= 0) { burst(px(dog), py(dog), '#5fb7ff', 16, 4); dog = null; sfx.fade(); }
+  }
+
   // choques
-  for (const b of bugs) {
+  for (const b of bugs.slice()) {
     if (b.state === 'nest') continue;
-    let dead = false;
-    for (const s of hunters) { if (gap(b, s) < 0.75) { killBug(b); dead = true; break; } }
-    if (!dead && gap(b, player) < 0.62 && killPlayer()) return;
+    const before = b.hp;
+    for (const s of hunters) if (gap(b, s) < 0.75) { hitBug(b); break; }
+    if (b.state === 'nest' || b.hp < before) continue;
+    if (dog && gap(b, dog) < 0.7) { hitBug(b, b.ice > 0); if (b.state === 'nest') continue; }
+    if (gap(b, player) < 0.62) {
+      if (b.ice > 0) hitBug(b, true);          // congelado: lo rompes al pasar
+      else if (killPlayer()) return;
+    }
   }
   if (boss && boss.state === 'hunt') {
-    if (boss.inv <= 0) for (const s of hunters) { if (gap(boss, s) < 0.95) { hitBoss(); break; } }
-    if (boss.state === 'hunt' && gap(boss, player) < 0.8 && killPlayer()) return;
+    if (boss.inv <= 0) for (const s of dog ? hunters.concat([dog]) : hunters) { if (gap(boss, s) < 0.95) { hitBoss(); break; } }
+    if (state !== 'play') return;
+    if (boss.state === 'hunt' && gap(boss, player) < (cfg.final ? 0.9 : 0.8) && killPlayer()) return;
   }
+  // balizas del duelo final
+  for (const r of recharge) {
+    r.t -= dt;
+    if (r.t <= 0) { pick[idx(r.x, r.y)] = 2; remaining++; rings.push({ x: r.x, y: r.y, r0: 1.4, r1: 0.3, life: 0.5, max: 0.5, color: '#ffb84d', w: 3 }); at(r.x, sfx.milestone); }
+  }
+  recharge = recharge.filter(r => r.t > 0);
   // núcleo del centro
   if (core.on) {
     core.t -= dt;
@@ -764,6 +887,8 @@ function updatePlay(dt) {
   if (ally && allyT <= 0) { burst(px(ally), py(ally), '#ffcf4d', 16, 4); ally = null; sfx.fade(); }
 }
 function chooseBoss(b) {
+  if (b.dash > 0) { const d = keepDash(b); if (d) return d; }
+  if (cfg.final && b.hp <= b.maxHp / 2 && !sentinels.length && lineUp(b)) return null;   // con media vida, también embiste
   let opts = DIRS.filter(d => open(b.x + d.x, b.y + d.y) && !(d.x === -b.dx && d.y === -b.dy));
   if (!opts.length) opts = DIRS.filter(d => open(b.x + d.x, b.y + d.y));
   if (!opts.length) return null;
@@ -771,20 +896,23 @@ function chooseBoss(b) {
   return bestDir(opts, d => distP[idx(b.x + d.x, b.y + d.y)]);
 }
 function hitBoss() {
-  boss.hp--; boss.inv = 1.6; boss.stun = 0.5;
+  boss.hp--; boss.inv = cfg.final ? 2.5 : 1.6; boss.stun = 0.5;
   flip(boss);
   burst(px(boss), py(boss), RACES[race].jefeCol, 22, 6);
   rings.push({ x: px(boss), y: py(boss), r0: 0.3, r1: 1.8, life: 0.4, max: 0.4, color: '#ffffff', w: 4 });
   shake = 0.35;
+  boss.wind = boss.dash = 0;
   if (boss.hp <= 0) {
+    const pts = cfg.final ? 5000 : 2000;
     boss.state = 'dead';
-    addScore(2000);
-    floats.push({ x: px(boss), y: py(boss), text: '+2000', life: 1.8 });
+    addScore(pts);
+    floats.push({ x: px(boss), y: py(boss), text: '+' + pts, life: 1.8 });
     burst(px(boss), py(boss), RACES[race].jefeCol, 40, 9); burst(px(boss), py(boss), RACES[race].col, 30, 7); burst(px(boss), py(boss), '#fff7e0', 20, 5);
     splats.push({ x: px(boss), y: py(boss), life: 9, seed: (Math.random() * 1e9) | 0 });
     rings.push({ x: px(boss), y: py(boss), r0: 0.4, r1: 4, life: 0.9, max: 0.9, color: RACES[race].jefeCol, w: 6 });
     shake = 0.8;
-    sfx.bossDie(); say('bossDead', true);
+    sfx.bossDie();
+    if (cfg.final) clearSector(); else say('bossDead', true);
   } else { at(px(boss), sfx.bossHit); say('bossHit'); }
 }
 function formCore() {
@@ -796,18 +924,19 @@ function takeCore() {
   core.on = false; core.kills = 0;
   addScore(300);
   floats.push({ x: NEST.x, y: NEST.y, text: '+300', life: 1.2 });
-  ally = mkEnt(NEST.x, NEST.y, 6.8);
-  ally.face = { x: 0, y: 1 };
-  allyT = 9;
+  // capítulo 1: el Veterano; capítulo 2: Cometa; después llegan los dos
+  if (cfg.ch !== 2) { ally = mkEnt(NEST.x, NEST.y, 6.8); ally.face = { x: 0, y: 1 }; allyT = 9; }
+  if (cfg.ch >= 2) { dog = mkEnt(NEST.x, NEST.y, 7.4); dog.face = { x: 0, y: 1 }; dogT = 11; barkT = 0.5; }
   burst(NEST.x, NEST.y, '#ffcf4d', 30, 6);
   rings.push({ x: NEST.x, y: NEST.y, r0: 0.2, r1: 2.6, life: 0.7, max: 0.7, color: '#ffcf4d', w: 4 });
   beams.push({ x: NEST.x, y: NEST.y, life: 0.7, max: 0.7 });
-  sfx.ally(); say('ally', true);
+  sfx.ally(); say(cfg.ch === 1 ? 'ally' : cfg.ch === 2 ? 'dog' : 'both', true);
+  if (dog) sfx.bark();
 }
 function update(dt) {
   time += dt;
   stateT += dt;
-  if (state === 'ready') { if (stateT > 1.7) setState('play'); }
+  if (state === 'ready') { if (stateT > (cfg.final ? 2.6 : 1.7)) setState('play'); }
   else if (state === 'play') updatePlay(dt);
   else if (state === 'dying') {
     if (stateT > 1.4) {
@@ -822,7 +951,11 @@ function update(dt) {
       const cols = ['#ffb84d', '#5fe6ff', '#7ddc4a', '#ff4fa3', '#fff7e0'];
       burst(1 + Math.random() * (COLS - 2), 1 + Math.random() * (ROWS - 2), cols[Math.floor(Math.random() * cols.length)], 24, 7);
     }
-    if (stateT > 3.4) { level++; buildLevel(); setState('ready'); say('ready', true); }
+    if (stateT > (cfg.final ? 4.6 : 3.4)) {
+      const chapter = cfg.final;
+      level++; buildLevel();
+      if (chapter) setState('chapter'); else { setState('ready'); say('ready', true); }
+    }
   }
   if (state !== 'paused') {
     shake = Math.max(0, shake - dt);
@@ -966,6 +1099,21 @@ const sfx = {
     tone(520, 1.1, 'sawtooth', 0.14, { to: 46, lp: 3200, lpTo: 200, rev: 0.4 }); tone(347, 1.2, 'sawtooth', 0.1, { to: 38, lp: 2400, lpTo: 160, d: 0.05 });
     noise(0.9, 0.16, 'lowpass', 2600, 120, { d: 0.03, rev: 0.4 });
   },
+  windup() { tone(180, 0.55, 'sawtooth', 0.16, { to: 520, a: 0.2, lp: 1800, fm: 24, idx: 60 }); },
+  dash() { noise(0.45, 0.8, 'bandpass', 600, 3400, { q: 1.1, rev: 0.2 }); tone(420, 0.4, 'sawtooth', 0.14, { to: 90, lp: 2400 }); },
+  clank() { [1240, 1870, 2630].forEach((f, i) => tone(f * vary(0.03), 0.34 - i * 0.07, 'square', 0.07, { lp: 5200, rev: 0.4 })); thud(0.3, 200); },
+  // dos ladridos cortos y el brillo del hielo
+  bark() {
+    [0, 0.17].forEach(d => { tone(560, 0.12, 'sawtooth', 0.34, { d, to: 250, lp: 2100, lpTo: 700, q: 3, a: 0.008 }); noise(0.09, 0.24, 'bandpass', 1300, 600, { d, q: 1.6 }); });
+    [2093, 2637, 3136].forEach((f, i) => tone(f, 0.5, 'sine', 0.05, { d: 0.22 + i * 0.05, rev: 0.9 }));
+  },
+  // final de capítulo: fanfarria larga con redoble y acorde de cierre
+  triumph() {
+    sfx.fanfare();
+    [2.3, 2.45, 2.6, 2.75].forEach((d, i) => drum(d, 0.2 + i * 0.06));
+    [[587, 2.3], [659, 2.45], [740, 2.6]].forEach(([f, d]) => horn(f, 0.16, 0.085, d));
+    [196, 294, 392, 494, 784, 988].forEach(f => horn(f, 1.9, 0.05, 2.9)); drum(2.9, 0.48); crash(2.9, 0.1);
+  },
   shield() { [1319, 1760, 2349].forEach((f, i) => tone(f, 0.6, 'sine', 0.1, { d: i * 0.05, fm: f * 1.41, idx: 300, rev: 0.9 })); noise(0.4, 0.2, 'bandpass', 2400, 600, { rev: 0.5 }); tone(90, 0.3, 'sine', 0.35, { to: 50 }); },
   fade() { tone(520, 0.55, 'sine', 0.13, { to: 170, rev: 0.7 }); noise(0.4, 0.05, 'bandpass', 3000, 700, { q: 2 }); },
   life() { [659, 784, 988, 1319].forEach((f, i) => tone(f, 0.28, 'triangle', 0.14, { d: i * 0.085, rev: 0.5 })); },
@@ -1030,9 +1178,9 @@ function music() {
   if (mNext < now) mNext = now + 0.03;
   while (mNext < now + 0.16) {
     if (mStep % 4 === 0) {
-      mood = state === 'title' || state === 'over' ? 0
+      mood = state === 'title' || state === 'over' || state === 'chapter' ? 0
         : boss && boss.state === 'hunt' ? 4
-        : sentinels.length || ally ? 3
+        : sentinels.length || ally || dog ? 3
         : remaining <= 20 || (distP && bugs.some(b => b.state === 'hunt' && distP[idx(...tileOf(b))] <= 5)) ? 2 : 1;
     }
     musicStep(mStep++, mNext, mood);
@@ -1076,6 +1224,7 @@ const LINES = {
   half: ['Mitad del sector. Sigo.', 'Medio sector limpio.'], few: ['Quedan pocas celdas.', 'Un último esfuerzo.'],
   bossHit: ['¡Le dimos!', '¡Está cediendo!'], bossDead: ['¡Cayó {J}!', '¡{J} no vuelve!'],
   core: ['El núcleo está expuesto. ¡Al centro!'], ally: ['Veterano: «Yo te cubro».', 'Veterano: «Detrás de mí».'],
+  dog: ['Cometa: «¡Guau, guau!»', '¡Llegó Cometa! Rompe lo que congele.'], both: ['¡El Veterano y Cometa, al rescate!'],
   life: ['¡Una vida más!'], score: ['¡Buena racha!', '¡Los puntos suben!'], shield: ['¡El polvo de alas aguantó!'],
 };
 let lastSay = -9999;
@@ -1085,7 +1234,7 @@ function say(kind, force) {
   lastSay = now;
   const clips = CLIPS[hero][kind], rnd = a => a[Math.floor(Math.random() * a.length)];
   if (clips) { const c = rnd(clips); radioText = c[2]; playClip(hero, c[0], c[1]); }
-  else { radioText = rnd(LINES[kind]).replace('{J}', RACES[race].jefe); radioText = radioText.replace(/^¡?[a-z]/, m => m.toUpperCase()); tone(1150, 0.05, 'square', 0.035, {}); tone(1450, 0.05, 'square', 0.03, { d: 0.07 }); }
+  else { radioText = rnd(LINES[kind]).replace('{J}', bossName()); radioText = radioText.replace(/^¡?[a-z]/, m => m.toUpperCase()); tone(1150, 0.05, 'square', 0.035, {}); tone(1450, 0.05, 'square', 0.03, { d: 0.07 }); }
   radioT = 2.8;
 }
 
@@ -1771,6 +1920,119 @@ function portraitEnemy(c, r, t) {
   c.globalAlpha = 0.5; R.draw(c, 42, 32 + Math.sin(t * 2) * 2, 0.12, t * 9, false, 1.6); R.draw(c, 200, 84 + Math.sin(t * 2 + 2) * 2, -0.1, t * 9 + 2, false, 1.6); c.globalAlpha = 1;
   R.draw(c, 116, 56 + Math.sin(t * 1.6) * 2, -0.12, t * 8, false, 4);
 }
+/* ---------- Unidades que se suman por capítulo ----------
+   P: colores normales o apagados cuando huyen o están congeladas */
+// Saltador: grillo de patas traseras enormes; embiste en línea recta
+function drawHopper(c, x, y, ang, phase, scared, scale) {
+  c.save(); c.translate(x, y); c.rotate(ang); c.scale(scale, scale);
+  const P = scared ? { a: '#a9b8b4', b: '#5f6f70', l: '#dfe8e6', e: '#ffffff' } : { a: '#d8c23a', b: '#7a6412', l: '#fff3a0', e: '#d1372b' };
+  const s = Math.sin(phase) * 1.4; c.lineCap = 'round'; c.lineJoin = 'round';
+  for (const k of [-1, 1]) {
+    c.strokeStyle = '#1f1905'; c.lineWidth = 4; c.beginPath(); c.moveTo(-2, k * 3); c.lineTo(-9 + s * k, k * 9.4); c.lineTo(-15, k * (4.6 + s)); c.stroke();
+    c.strokeStyle = P.a; c.lineWidth = 2.4; c.beginPath(); c.moveTo(-2, k * 3); c.lineTo(-9 + s * k, k * 9.4); c.stroke(); c.strokeStyle = P.b; c.lineWidth = 1.6; c.beginPath(); c.moveTo(-9 + s * k, k * 9.4); c.lineTo(-15, k * (4.6 + s)); c.stroke();
+    c.strokeStyle = '#1f1905'; c.lineWidth = 1.8; c.beginPath(); c.moveTo(4, k * 3); c.lineTo(7 - s * k, k * 8); c.moveTo(1, k * 3); c.lineTo(1 + s * k, k * 8.4); c.stroke(); c.strokeStyle = P.b; c.lineWidth = 1.1; c.stroke();
+  }
+  c.strokeStyle = '#1f1905'; c.lineWidth = 0.8;
+  c.fillStyle = P.b; c.beginPath(); c.ellipse(-3, 0, 9.5, 3.8, 0, 0, 6.2832); inked(c);
+  for (const k of [-1, 1]) { c.fillStyle = P.a; c.beginPath(); c.moveTo(4, k * 0.4); c.quadraticCurveTo(-3, k * 5.4, -12.4, k * 1.4); c.quadraticCurveTo(-4, k * 0.2, 4, k * 0.4); inked(c); }
+  c.fillStyle = P.a; c.beginPath(); c.ellipse(7, 0, 4.6, 4, 0, 0, 6.2832); inked(c); c.fillStyle = P.l; poly(c, [[3.4, -1.2], [10, 0], [3.4, 1.2]]); c.fill();
+  c.fillStyle = P.e; for (const k of [-1, 1]) { c.beginPath(); c.ellipse(9, k * 2.9, 1.8, 1.4, k * 0.5, 0, 6.2832); inked(c); }
+  c.lineWidth = 0.9; c.strokeStyle = P.l; for (const k of [-1, 1]) { c.beginPath(); c.moveTo(10.6, k); c.quadraticCurveTo(15, k * 2, 14, k * (6 + s * 0.6)); c.stroke(); }
+  c.restore();
+}
+// Ponedora: escarabajo redondo con una canasta de huevos; al caer suelta dos crías
+function drawLayer(c, x, y, ang, phase, scared, scale) {
+  c.save(); c.translate(x, y); c.rotate(ang); c.scale(scale, scale);
+  const P = scared ? { a: '#9fb0b0', b: '#58686b', egg: '#e8eeee', y: '#ffffff' } : { a: '#1fa58a', b: '#0c5248', egg: '#ffe9c4', y: '#ff9a3d' };
+  c.lineCap = 'round'; c.strokeStyle = '#04211d';
+  for (let i = -1; i <= 1; i++) for (const k of [-1, 1]) { const s = Math.sin(phase + i * 2 + k) * 1.4; c.lineWidth = 2.6; c.beginPath(); c.moveTo(i * 4 + 2, k * 5); c.lineTo(i * 4.6 + 2 + s, k * 11.4); c.stroke(); c.strokeStyle = P.a; c.lineWidth = 1.3; c.stroke(); c.strokeStyle = '#04211d'; }
+  c.lineWidth = 0.8; c.fillStyle = P.b; c.beginPath(); c.ellipse(-3, 0, 10.6, 8.8, 0, 0, 6.2832); inked(c);
+  const pul = 1 + Math.sin(phase * 0.4) * 0.06;
+  for (const [ex, ey] of [[-9, -3.4], [-9, 3.4], [-4.4, -5.2], [-4.4, 5.2], [-5.4, 0], [0, -2.8], [0, 2.8]]) { c.fillStyle = P.egg; c.beginPath(); c.ellipse(ex, ey, 2.9 * pul, 2.4 * pul, 0, 0, 6.2832); inked(c); c.fillStyle = P.y; ell(c, ex + 0.3, ey, 1.1, 1); }
+  c.fillStyle = P.a; c.beginPath(); c.arc(5.6, 0, 6, -1.75, 1.75); c.quadraticCurveTo(2, 0, 4.5, -5.9); c.closePath(); inked(c);
+  c.fillStyle = P.b; c.beginPath(); c.ellipse(11, 0, 2.8, 3.4, 0, 0, 6.2832); inked(c); c.fillStyle = '#ffd23d'; ell(c, 12, -1.7, 1, 1); ell(c, 12, 1.7, 1, 1);
+  c.restore();
+}
+// Blindado: caja fuerte con ruedas y escudo frontal; aguanta un golpe
+function drawVault(c, x, y, ang, phase, scared, scale, hp) {
+  c.save(); c.translate(x, y); c.rotate(ang); c.scale(scale, scale);
+  const P = scared ? { a: '#a3afb9', b: '#66727d', l: '#e4eaee' } : { a: '#4a78a8', b: '#24405f', l: '#a9d2ff' };
+  c.lineJoin = 'round'; c.strokeStyle = '#0a121b'; c.lineWidth = 0.8;
+  for (const wx of [-7, 3]) for (const k of [-1, 1]) { c.fillStyle = '#23282d'; rr(c, wx - 3, k * 8.4 - 2, 7, 4, 1.4); inked(c); c.fillStyle = '#7f8a94'; c.fillRect(wx - 2 + (phase * 0.6 % 4 + 4) % 4, k * 8.4 - 2, 1, 4); }
+  c.fillStyle = P.b; rr(c, -11, -7, 19, 14, 2.4); inked(c); c.fillStyle = P.a; rr(c, -9, -5.2, 14, 10.4, 1.6); inked(c);
+  c.fillStyle = '#131b23'; c.beginPath(); c.arc(-2, 0, 3.8, 0, 6.2832); inked(c); c.save(); c.translate(-2, 0); c.rotate(phase * 0.15); c.strokeStyle = '#ffcf4d'; c.lineWidth = 1.1; c.beginPath(); for (let i = 0; i < 3; i++) { const a = i * 2.094; c.moveTo(0, 0); c.lineTo(Math.cos(a) * 3, Math.sin(a) * 3); } c.stroke(); c.restore();
+  c.fillStyle = scared ? '#ffffff' : '#ff3b2e'; c.fillRect(5.6, -3, 1.6, 6);
+  if (hp !== 1) { c.strokeStyle = '#0a121b'; c.fillStyle = P.l; c.beginPath(); c.moveTo(9, -9.6); c.quadraticCurveTo(16.4, 0, 9, 9.6); c.lineTo(9.6, 5); c.quadraticCurveTo(12, 0, 9.6, -5); c.closePath(); inked(c); }
+  c.restore();
+}
+// Ariete: cohete con broca; embiste en línea recta
+function drawRam(c, x, y, ang, phase, scared, scale) {
+  c.save(); c.translate(x, y); c.rotate(ang); c.scale(scale, scale);
+  const P = scared ? { a: '#b9c2c9', b: '#6c7780', d: '#e9eef1' } : { a: '#f0b429', b: '#7a4d0a', d: '#cfd6dc' };
+  c.lineJoin = 'round';
+  if (!scared) { const f = 4 + Math.sin(phase * 2) * 1.6; c.fillStyle = '#ff6a2a'; poly(c, [[-10, -3], [-13 - f, 0], [-10, 3]]); c.fill(); c.fillStyle = '#fff1b8'; poly(c, [[-10, -1.6], [-11.6 - f * 0.5, 0], [-10, 1.6]]); c.fill(); }
+  c.strokeStyle = '#1a1004'; c.lineWidth = 0.8;
+  for (const k of [-1, 1]) { c.fillStyle = P.b; poly(c, [[-9, k * 4], [-12, k * 10], [-3, k * 5]]); inked(c); }
+  c.fillStyle = P.a; c.beginPath(); c.ellipse(-2.4, 0, 8.4, 5.8, 0, 0, 6.2832); inked(c);
+  c.save(); c.clip(); c.fillStyle = '#1a1004'; for (const sx of [-8, -3, 2]) poly(c, [[sx, -7], [sx + 2, -7], [sx - 1, 7], [sx - 3, 7]]), c.fill(); c.restore();
+  c.fillStyle = '#12100c'; c.beginPath(); c.arc(-1, 0, 2.6, 0, 6.2832); inked(c); c.fillStyle = scared ? '#fff' : '#ff3b2e'; ell(c, -0.6, 0, 1.3, 1.3);
+  c.fillStyle = P.d; poly(c, [[5, -5], [15.4, 0], [5, 5]]); inked(c); c.strokeStyle = '#5c656d'; c.lineWidth = 0.9; const o = (phase * 0.5 % 3 + 3) % 3; for (let i = 0; i < 3; i++) { const u = 5 + i * 3 + o, h = Math.max(0, 5 * (1 - (u - 5) / 10.4)); c.beginPath(); c.moveTo(u, -h); c.lineTo(Math.max(5, u - 1.4), h); c.stroke(); }
+  c.restore();
+}
+// Velo: manta casi transparente; se desvanece por momentos
+function drawVeil(c, x, y, ang, phase, scared, scale) {
+  c.save(); c.translate(x, y); c.rotate(ang); c.scale(scale, scale);
+  const f = Math.sin(phase * 0.45) * 1.8, g = c.createLinearGradient(-8, 0, 10, 0);
+  if (scared) { g.addColorStop(0, '#7e8b99'); g.addColorStop(1, '#dbe3ea'); } else { g.addColorStop(0, '#1d5f86'); g.addColorStop(1, '#8ff2e6'); }
+  c.lineCap = 'round'; c.strokeStyle = scared ? '#b8c3cd' : '#8ff2e6'; c.lineWidth = 1.2; c.beginPath(); c.moveTo(-6, 0); c.quadraticCurveTo(-12, f, -17, -f); c.stroke();
+  c.fillStyle = g; c.strokeStyle = '#06202e'; c.lineWidth = 0.8; c.beginPath(); c.moveTo(11, 0); c.bezierCurveTo(8, -5, 2, -8, -5, -12.6 + f); c.quadraticCurveTo(-4, -5, -8, 0); c.quadraticCurveTo(-4, 5, -5, 12.6 - f); c.bezierCurveTo(2, 8, 8, 5, 11, 0); c.closePath(); inked(c);
+  c.fillStyle = 'rgba(255,255,255,.75)'; for (const k of [-1, 1]) for (const [a, b, r] of [[0, 4, 1.1], [-2.6, 7.6, 0.8], [3, 2, 0.7]]) ell(c, a, k * b, r, r);
+  c.fillStyle = scared ? '#ffffff' : '#ffe07a'; ell(c, 7, -2, 1.3, 0.9); ell(c, 7, 2, 1.3, 0.9);
+  c.restore();
+}
+// Racimo: colonia de burbujas; al romperse suelta dos crías
+function drawCluster(c, x, y, ang, phase, scared, scale) {
+  c.save(); c.translate(x, y); c.rotate(ang); c.scale(scale, scale);
+  c.lineCap = 'round'; c.strokeStyle = scared ? '#8593a3' : '#ff8fb8'; c.lineWidth = 1.2; for (let i = -2; i <= 2; i++) { c.beginPath(); c.moveTo(-6, i * 2.6); c.quadraticCurveTo(-11, i * 3 + Math.sin(phase * 0.6 + i) * 2, -15, i * 3.4); c.stroke(); }
+  [[-5, -5, 5], [-5, 5, 5], [3, -6, 4.6], [3, 6, 4.6], [7.6, 0, 4.8], [-0.6, 0, 5.6]].forEach(([bx, by, r], i) => {
+    const q = r + Math.sin(phase * 0.5 + i * 1.3) * 0.5, g = c.createRadialGradient(bx + q * 0.3, by - q * 0.3, 0.3, bx, by, q);
+    if (scared) { g.addColorStop(0, '#ffffff'); g.addColorStop(1, '#8593a3'); } else { g.addColorStop(0, '#ffe3ef'); g.addColorStop(0.55, 'rgba(255,120,170,.9)'); g.addColorStop(1, 'rgba(140,30,96,.95)'); }
+    c.fillStyle = g; c.strokeStyle = '#38082a'; c.lineWidth = 0.7; c.beginPath(); c.arc(bx, by, q, 0, 6.2832); inked(c); c.fillStyle = scared ? '#5b6775' : '#ffe07a'; ell(c, bx, by, 1.3, 1.3);
+  });
+  c.restore();
+}
+// Cometa: perrita con traje espacial, casco de burbuja y propulsor
+function drawDog(c, x, y, ang, phase, scale) {
+  c.save(); c.translate(x, y); c.rotate(ang); c.scale(scale, scale);
+  const s = Math.sin(phase); c.lineJoin = 'round'; c.lineCap = 'round'; c.strokeStyle = '#1b1410'; c.lineWidth = 0.8;
+  c.strokeStyle = '#1b1410'; c.lineWidth = 4; c.beginPath(); c.moveTo(-9, 0); c.quadraticCurveTo(-13, s * 2, -15, s * 5); c.stroke(); c.strokeStyle = '#d98a4a'; c.lineWidth = 2.6; c.stroke();
+  c.strokeStyle = '#1b1410'; c.lineWidth = 0.8; c.fillStyle = '#e9eef2'; for (const [lx, k, d] of [[4, -1, 1], [4, 1, -1], [-6, -1, -1], [-6, 1, 1]]) { c.beginPath(); c.ellipse(lx + s * d * 2.4, k * 5.2, 3, 1.9, 0, 0, 6.2832); inked(c); }
+  c.fillStyle = '#f7fafc'; c.beginPath(); c.ellipse(-2, 0, 9, 5.4, 0, 0, 6.2832); inked(c); c.fillStyle = '#ff5d73'; c.fillRect(-1, -5.2, 2.6, 10.4);
+  c.fillStyle = '#5fb7ff'; rr(c, -8.4, -2.8, 6, 5.6, 1.6); inked(c); c.fillStyle = '#ffcf4d'; ell(c, -5.4, 0, 1.2, 1.2);
+  c.fillStyle = '#d98a4a'; c.beginPath(); c.ellipse(8, 0, 4.8, 4.2, 0, 0, 6.2832); inked(c);
+  c.fillStyle = '#7a4320'; for (const k of [-1, 1]) { c.beginPath(); c.ellipse(5.8, k * 4.1, 3.2, 1.8, k * 0.5 + s * 0.12, 0, 6.2832); inked(c); }
+  c.fillStyle = '#fff1de'; ell(c, 11, 0, 2.6, 1.9); c.fillStyle = '#1b1410'; ell(c, 13, 0, 1.1, 1.2); ell(c, 9.6, -2, 0.75, 0.75); ell(c, 9.6, 2, 0.75, 0.75);
+  c.fillStyle = 'rgba(150,225,255,.2)'; c.strokeStyle = 'rgba(210,244,255,.9)'; c.lineWidth = 0.9; c.beginPath(); c.arc(8.4, 0, 7.4, 0, 6.2832); inked(c); c.strokeStyle = '#ffffff'; c.lineWidth = 1.2; c.beginPath(); c.arc(8.4, 0, 5.9, -1.5, -0.6); c.stroke();
+  c.restore();
+}
+// aura de los jefes finales: corona de púas que gira
+function drawAura(c, x, y, t, color, rage) {
+  c.save(); c.translate(x, y); c.rotate(t * (rage ? 1.8 : 0.7)); c.fillStyle = color; c.globalAlpha = 0.55 + Math.sin(t * 5) * 0.2;
+  for (let i = 0; i < 10; i++) { c.rotate(0.62832); poly(c, [[T * 1.08, -4], [T * (rage ? 1.5 : 1.32), 0], [T * 1.08, 4]]); c.fill(); }
+  c.restore();
+}
+// unidad con su estado: élite, congelada, a punto de embestir o desvanecida
+function drawUnit(c, b, scared) {
+  const R = RACES[race], u = b.unit ? R.units[b.unit - 1] : R, X = (px(b) + .5) * T, Y = (py(b) + .5) * T;
+  const ice = b.ice > 0, dim = scared || ice, jit = (scared && !ice) || b.wind > 0 ? Math.sin(time * 40 + b.phase) * (b.wind > 0 ? 1.6 : 0.8) : 0;
+  const d = b.dx || b.dy ? { x: b.dx, y: b.dy } : b.aim || { x: 1, y: 0 };
+  c.save(); c.globalAlpha = dim || b.alpha === undefined ? 1 : b.alpha;
+  if (b.elite) { c.strokeStyle = '#ffcf4d'; c.lineWidth = 2; c.setLineDash([5, 4]); c.lineDashOffset = -time * 20; c.beginPath(); c.arc(X, Y, T * 0.6, 0, 6.2832); c.stroke(); c.setLineDash([]); }
+  if (b.wind > 0) { c.strokeStyle = 'rgba(255,90,70,.75)'; c.lineWidth = 3; c.setLineDash([6, 6]); c.beginPath(); c.moveTo(X, Y); c.lineTo(X + b.aim.x * T * 5, Y + b.aim.y * T * 5); c.stroke(); c.setLineDash([]); }
+  u.draw(c, X + jit, Y, Math.atan2(d.y, d.x), ice ? b.phase : time * 14 + b.phase, dim || (b.inv > 0 && Math.floor(time * 16) % 2 === 0), CS * (b.mini ? 0.62 : 1) * Math.min(1, 0.3 + b.age * 2.5), b.hp);
+  if (ice) { c.fillStyle = 'rgba(140,225,255,.35)'; c.strokeStyle = '#d9f7ff'; c.lineWidth = 1.6; c.beginPath(); for (let i = 0; i < 6; i++) c.lineTo(X + Math.cos(i * 1.0472) * T * 0.52, Y + Math.sin(i * 1.0472) * T * 0.52); c.closePath(); c.fill(); c.stroke(); }
+  c.restore();
+}
 function banner(c, big, small, color) {
   c.fillStyle = 'rgba(7,18,25,.82)';
   c.fillRect(0, H / 2 - 44, W, 88);
@@ -1817,6 +2079,11 @@ function draw() {
     } else drawBeacon(c, cx, cy, time);
   }
 
+  for (const r of recharge) {
+    const cx = (r.x + .5) * T, cy = (r.y + .5) * T;
+    c.strokeStyle = 'rgba(255,184,77,.25)'; c.lineWidth = 3; c.beginPath(); c.arc(cx, cy, 10, 0, 6.2832); c.stroke();
+    c.strokeStyle = '#ffb84d'; c.beginPath(); c.arc(cx, cy, 10, -Math.PI / 2, -Math.PI / 2 + 6.2832 * (1 - r.t / 9)); c.stroke();
+  }
   RACES[race].nest(c, time, bugs.some(b => b.state === 'nest' && b.timer < 1 && !sentinels.length && state === 'play'));
   drawCore(c);
 
@@ -1833,17 +2100,18 @@ function draw() {
   const scared = sentinels.length > 0;
   for (const b of bugs) {
     if (b.state === 'nest') continue;
-    const ang = Math.atan2(b.dy, b.dx);
-    const jitter = scared ? Math.sin(time * 40 + b.phase) * 0.8 : 0;
-    RACES[race].draw(c, (px(b) + .5) * T + jitter, (py(b) + .5) * T, ang, time * 14 + b.phase, scared, CS * Math.min(1, 0.3 + b.age * 2.5));
+    drawUnit(c, b, scared);
   }
 
   // la Matriarca, con sus puntos de vida encima
   if (boss && boss.state === 'hunt') {
     const bx = (px(boss) + .5) * T, by = (py(boss) + .5) * T;
     const hurt = boss.inv > 0 && Math.floor(time * 16) % 2 === 0;
-    RACES[race].boss(c, bx, by, Math.atan2(boss.dy, boss.dx), time * 12, hurt, CS * 1.25 * Math.min(1, 0.3 + boss.age * 2));
-    for (let i = 0; i < boss.maxHp; i++) {
+    const rage = cfg.final && boss.hp <= boss.maxHp / 2, face = boss.wind > 0 ? boss.aim : { x: boss.dx, y: boss.dy };
+    if (cfg.final) drawAura(c, bx, by, time, RACES[race].jefeCol, rage);
+    if (boss.wind > 0) { c.strokeStyle = 'rgba(255,90,70,.8)'; c.lineWidth = 5; c.setLineDash([8, 7]); c.beginPath(); c.moveTo(bx, by); c.lineTo(bx + face.x * T * 5, by + face.y * T * 5); c.stroke(); c.setLineDash([]); }
+    RACES[race].boss(c, bx, by, Math.atan2(face.y, face.x), time * 12, hurt, CS * (cfg.final ? 1.6 : 1.25) * Math.min(1, 0.3 + boss.age * 2));
+    if (!cfg.final) for (let i = 0; i < boss.maxHp; i++) {
       c.fillStyle = i < boss.hp ? RACES[race].jefeCol : 'rgba(255,255,255,.2)';
       c.fillRect(bx - boss.maxHp * 4 + i * 8, by - T * 0.95, 6, 4);
     }
@@ -1857,6 +2125,14 @@ function draw() {
     c.strokeStyle = '#ffcf4d'; c.lineWidth = 2.4;
     c.beginPath(); c.arc(ax, ay, T * 0.62, -Math.PI / 2, -Math.PI / 2 + 6.2832 * Math.max(0, allyT / 9)); c.stroke();
     drawTrooper(c, ax, ay, Math.atan2(ally.face.y, ally.face.x), time * 16, CS * 1.08 * Math.min(1, 0.3 + ally.age * 3), VETERAN);
+  }
+
+  // Cometa, con su tiempo en un anillo
+  if (dog) {
+    const dx = (px(dog) + .5) * T, dy = (py(dog) + .5) * T;
+    c.strokeStyle = 'rgba(95,183,255,.3)'; c.lineWidth = 2; c.beginPath(); c.arc(dx, dy, T * 0.6, 0, 6.2832); c.stroke();
+    c.strokeStyle = '#5fb7ff'; c.lineWidth = 2.4; c.beginPath(); c.arc(dx, dy, T * 0.6, -Math.PI / 2, -Math.PI / 2 + 6.2832 * Math.max(0, dogT / 11)); c.stroke();
+    drawDog(c, dx, dy, Math.atan2(dog.face.y, dog.face.x), time * 16, CS * 0.98 * Math.min(1, 0.3 + dog.age * 3));
   }
 
   // soldado
@@ -1913,6 +2189,14 @@ function draw() {
     c.fillRect(bx, 14, bw * frac, 8);
   }
 
+  else if (cfg.final && boss && boss.state !== 'dead' && state !== 'ready') {
+    const bw = 250, bx = W / 2 - bw / 2 + 74, n = boss.maxHp;      // vida del jefe final
+    c.fillStyle = 'rgba(7,18,25,.88)'; c.fillRect(bx - 156, 7, bw + 164, 22);
+    c.fillStyle = RACES[race].jefeCol; c.font = "700 11px Tektur, 'Trebuchet MS', sans-serif"; c.textAlign = 'left'; c.textBaseline = 'middle';
+    c.fillText(bossName().replace(/^(la|el) /, '').toUpperCase(), bx - 148, 18.5);
+    for (let i = 0; i < n; i++) { c.fillStyle = i < boss.hp ? RACES[race].jefeCol : 'rgba(255,255,255,.14)'; c.fillRect(bx + i * bw / n, 13, bw / n - 3, 10); }
+  }
+
   // radio del soldado en el muro inferior
   if (radioT > 0 && radioText) {
     c.globalAlpha = Math.min(1, radioT * 2);
@@ -1925,8 +2209,15 @@ function draw() {
     c.globalAlpha = 1;
   }
 
-  if (state === 'ready') banner(c, 'SECTOR ' + pad(level, 2), cfg.bugs + ' ' + RACES[race].muchos + (cfg.boss ? ' y ' + RACES[race].jefe : ' en el nido') + ' · prepárate', THEMES[(level - 1) % THEMES.length].edge);
-  else if (state === 'clear') banner(c, 'SECTOR DESPEJADO', '+' + 500 * level + ' puntos · siguiente sector', '#ffb84d');
+  if (state === 'ready') {
+    const col = THEMES[(level - 1) % THEMES.length].edge, R = RACES[race], [a, b] = cfg.mix, n = cfg.bugs - a - b;
+    const say1 = (k, one, many) => k + ' ' + (k === 1 ? one.toLowerCase() : many);
+    if (cfg.final) banner(c, 'DUELO FINAL · SECTOR ' + pad(level, 2), 'Derrota ' + toBoss(bossName()) + '. Las balizas se recargan', R.jefeCol);
+    else banner(c, 'SECTOR ' + pad(level, 2), [n > 0 && n + ' ' + R.muchos, a && say1(a, R.units[0].nombre, R.units[0].muchos), b && say1(b, R.units[1].nombre, R.units[1].muchos), cfg.boss && R.jefe].filter(Boolean).join(', ') + ' · prepárate', col);
+  } else if (state === 'clear') {
+    if (cfg.final) banner(c, 'CAPÍTULO ' + cfg.ch + ' SUPERADO', '+' + 500 * level + ' puntos y una vida extra', '#ffcf4d');
+    else banner(c, 'SECTOR DESPEJADO', '+' + 500 * level + ' puntos · siguiente sector', '#ffb84d');
+  }
 }
 
 /* ---------- Marcador y paneles ---------- */
@@ -2003,6 +2294,23 @@ function showPanel() {
     const h = document.createElement('p');
     h.innerHTML = '<span class="key-only">Muévete con las flechas o W A S D.</span><span class="touch-only">Desliza el dedo o usa el mando.</span> Recoge todas las celdas. Las balizas de las esquinas llaman a un centinela que caza por ti.';
     a.appendChild(h);
+  } else if (state === 'chapter') {
+    const R = RACES[race], ch = cfg.ch, done = ch - 1;
+    el('p', 'tag', 'Capítulo ' + done + ' superado');
+    el('h2', '', 'Venciste ' + toBoss(R.gran));
+    el('div', 'scoreline', '<div class="stat"><small>Puntos</small><b>' + pad(score, 6) + '</b></div><div class="stat"><small>Récord</small><b>' + pad(best, 6) + '</b></div><div class="stat"><small>Vidas</small><b>' + lives + '</b></div>');
+    const news = el('div', 'news');
+    const item = (paint, name, text) => {
+      const d = document.createElement('div'); d.className = 'new'; d.innerHTML = '<p><b>' + name + '</b><br>' + text + '</p>';
+      d.prepend(portraitCanvas(96, 84, paint)); news.appendChild(d);
+    };
+    const u = R.units[ch - 2];
+    if (u) item((c, t) => u.draw(c, 48, 42, -0.12, t * 9, false, 2.5), 'Enemigo nuevo: ' + u.nombre, u.don);
+    else item((c, t) => { c.strokeStyle = '#ffcf4d'; c.lineWidth = 2; c.setLineDash([6, 5]); c.beginPath(); c.arc(48, 42, 38, 0, 6.2832); c.stroke(); c.setLineDash([]); R.draw(c, 48, 42, -0.12, t * 9, false, 2); }, 'Más unidades de élite', 'Llevan un aro dorado y aguantan un golpe extra.');
+    if (ch === 2) item((c, t) => drawDog(c, 46, 42, -0.12, t * 9, 2.4), 'Aliada nueva: Cometa', 'Toma el núcleo y te escolta. Rompe a los enemigos que congele con su ladrido.');
+    if (ch === 3) item((c, t) => { drawTrooper(c, 26, 42, -0.12, t * 9, 1.6, VETERAN); drawDog(c, 68, 42, -0.12, t * 9, 1.5); }, 'Refuerzo doble', 'Desde ahora el núcleo trae al Veterano y a Cometa juntos.');
+    const a = el('div', 'actions'), b = button('Seguir al sector ' + level, '', () => { audio(); sfx.start(); setState('ready'); say('ready', true); });
+    a.append(b); primary = b.onclick;
   } else if (state === 'paused') {
     el('p', 'tag', 'Sector ' + pad(level, 2));
     el('h2', '', 'Juego en pausa');
@@ -2020,7 +2328,7 @@ let primary = null;
 function setState(s) {
   state = s; stateT = 0;
   document.body.dataset.state = s;
-  const show = s === 'title' || s === 'paused' || s === 'over';
+  const show = s === 'title' || s === 'paused' || s === 'over' || s === 'chapter';
   overlay.hidden = !show;
   if (show) { showPanel(); const b = panel.querySelector('.btn'); if (b) b.focus({ preventScroll: true }); }
   $('btnPause').textContent = s === 'paused' ? 'Seguir' : 'Pausa';
@@ -2098,7 +2406,7 @@ function frame(now) {
   last = now;
   if (state !== 'paused') update(dt);
   music();
-  if (state === 'title' && !quiet && (animTick = !animTick)) for (const run of anim) run(now / 1000);
+  if ((state === 'title' || state === 'chapter') && !quiet && (animTick = !animTick)) for (const run of anim) run(now / 1000);
   syncHud();
   draw();
   requestAnimationFrame(frame);
@@ -2118,7 +2426,7 @@ if (hot && hot.ready) hot.ready(start); else start((hot && hot.data) || {});
 
 // gancho mínimo para pruebas automáticas
 window.__nido = {
-  info: () => ({ hero, race, shield, state, level, score, lives, remaining, bugs: bugs.map(b => b.state), sentinels: sentinels.length, boss: boss && { state: boss.state, hp: boss.hp }, ally: !!ally, core: core.on, coreKills: core.kills, px: player && px(player), py: player && py(player) }),
+  info: () => ({ hero, race, shield, state, level, score, lives, remaining, bugs: bugs.map(b => b.state), sentinels: sentinels.length, boss: boss && { state: boss.state, hp: boss.hp }, ally: !!ally, dog: !!dog, units: bugs.map(b => (b.mini ? "cría" : b.unit) + (b.elite ? "*" : "")), core: core.on, coreKills: core.kills, px: player && px(player), py: player && py(player) }),
 };
 })();
 </script>
